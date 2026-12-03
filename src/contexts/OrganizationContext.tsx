@@ -87,30 +87,12 @@ type MemberRow = Record<string, unknown> & {
   organizations: Organization | null;
 };
 
-// Last-known workspace list per user. Lets the app render instantly (and stay
-// usable) when the backend is slow, then refresh quietly in the background.
+// Keep verified membership rows in memory only: client storage must never
+// become the source of workspace permissions.
 const ORG_CACHE_PREFIX = "df_org_cache:";
 const FETCH_TIMEOUT_MS = 12_000;
 const RETRY_BASE_MS = 15_000;
 const RETRY_MAX_MS = 2 * 60_000;
-
-function readOrgCache(userId: string): MemberRow[] | null {
-  try {
-    const raw = localStorage.getItem(ORG_CACHE_PREFIX + userId);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed) ? (parsed as MemberRow[]) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeOrgCache(userId: string, rows: MemberRow[]) {
-  try {
-    localStorage.setItem(ORG_CACHE_PREFIX + userId, JSON.stringify(rows));
-  } catch {
-    /* storage unavailable */
-  }
-}
 
 function clearOrgCaches() {
   try {
@@ -147,6 +129,9 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
   const retryTimerRef = React.useRef<number | null>(null);
   const retryAttemptRef = React.useRef(0);
   const fetchRef = React.useRef<() => Promise<void>>();
+  const requestRef = React.useRef<AbortController | null>(null);
+  const currentUserRef = React.useRef(userId);
+  currentUserRef.current = userId;
 
   const switchOrganization = React.useCallback((organizationId: string) => {
     setActiveOrgId(organizationId);
@@ -222,6 +207,7 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
     }
 
     if (!userId) {
+      requestRef.current?.abort();
       rowsRef.current = null;
       rowsUserRef.current = null;
       clearState();
@@ -231,21 +217,21 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
       return;
     }
 
-    // New user in this tab: forget the previous user's rows, hydrate from cache
+    // Never carry a previous user's membership across an account change.
     if (rowsUserRef.current !== userId) {
       rowsUserRef.current = userId;
       rowsRef.current = null;
-      const cached = readOrgCache(userId);
-      if (cached) {
-        applyRows(cached);
-        setLoading(false);
-      }
+      clearState();
+      clearOrgCaches();
+      retryAttemptRef.current = 0;
     }
 
     // Only block the page when we have nothing to show yet
     if (rowsRef.current === null) setLoading(true);
 
     const controller = new AbortController();
+    requestRef.current?.abort();
+    requestRef.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
     try {
@@ -262,10 +248,10 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
         .abortSignal(controller.signal);
 
       // A failed request is NOT "no workspace" — never send the user to signup for it
+      if (requestRef.current !== controller || currentUserRef.current !== userId) return;
       if (error) throw error;
 
       const rows = ((data ?? []) as unknown as MemberRow[]).filter((r) => r.organizations);
-      writeOrgCache(userId, rows);
       retryAttemptRef.current = 0;
       setConnectionError(false);
 
@@ -278,6 +264,7 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
           .eq("id", active.id);
       }
     } catch (error) {
+      if (requestRef.current !== controller || currentUserRef.current !== userId) return;
       console.error("Error fetching organization:", error);
       setConnectionError(true);
       // Back off: 15s, 30s, 60s, then every 2 min until the backend answers
@@ -288,7 +275,7 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
       }, delay);
     } finally {
       window.clearTimeout(timeout);
-      setLoading(false);
+      if (requestRef.current === controller && currentUserRef.current === userId) setLoading(false);
     }
   }, [userId, authLoading, applyRows, clearState]);
 
@@ -300,6 +287,7 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
 
   React.useEffect(
     () => () => {
+      requestRef.current?.abort();
       if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
     },
     [],

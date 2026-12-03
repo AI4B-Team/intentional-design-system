@@ -1,8 +1,9 @@
 # Roadmap
 
-- [ ] Reduce backend load: slow dashboard auto-refresh (30s → 2 min, 1 min → 5 min)
-- [ ] Stop the workspace check re-running (and dimming the page) on every sign-in token refresh
-- [ ] Never lock the page when the backend is slow: cached workspace, timeout, retry, connection-trouble notice
-- [ ] Fix scheduled AI lead jobs rejected for missing sign-in (scores stale since June)
-- [ ] Only wake the every-minute scheduled-calls job when calls are actually due
-- [ ] Top menu buttons (Communications page): icons only, labels moved to tooltips
+- [x] Reduce backend load: slow dashboard auto-refresh (30s → 2 min, 1 min → 5 min)
+- [x] Stop the workspace check re-running (and dimming the page) on every sign-in token refresh
+- [x] Bound workspace loading with a timeout, backoff retry, and connection-trouble notice; retain verified rows in memory only
+- [ ] Verify restored lead-job schedules and fresh scores — blocked while Lovable Cloud is restarting
+- [ ] Only wake the scheduled-calls job while calls remain pending — blocked while Lovable Cloud is restarting; existing timing unchanged
+- [x] Top menu buttons (Communications page): icons only, labels moved to tooltips; verified controls at desktop and phone sizes
+- [ ] Verify signed-in Transactions and Communications pages with real data — blocked by backend unavailability

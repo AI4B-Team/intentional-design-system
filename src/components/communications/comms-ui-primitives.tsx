@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui/button";
 
 // ============================================================================
 // CHANNEL BADGE
@@ -164,20 +165,24 @@ export function ViewSwitcher({ activeView, onSwitch }: { activeView: string; onS
       {views.map(({ key, label, icon: Icon, tooltip }) => (
         <Tooltip key={key}>
           <TooltipTrigger asChild>
-            <button
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={label}
+              aria-pressed={activeView === key}
               onClick={() => onSwitch(key)}
               className={cn(
-                "flex items-center gap-1.5 px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all border",
+                "h-10 w-10 shrink-0 rounded-lg",
                 activeView === key
                   ? "bg-primary text-primary-foreground border-primary shadow-sm"
                   : "bg-background text-muted-foreground border-border hover:text-foreground hover:border-foreground/20"
               )}
             >
               <Icon className="h-4 w-4" />
-              {label}
-            </button>
+            </Button>
           </TooltipTrigger>
-          <TooltipContent>{tooltip}</TooltipContent>
+          <TooltipContent>{label} — {tooltip}</TooltipContent>
         </Tooltip>
       ))}
     </div>
@@ -190,30 +195,32 @@ export function ViewSwitcher({ activeView, onSwitch }: { activeView: string; onS
 export function ChannelFilters({ activeFilter, onFilter }: { activeFilter: string; onFilter: (f: string) => void }) {
   const filters = [
     { key: "all", label: "All Channels", icon: Inbox },
-    { key: "call", label: "Calls", icon: Phone, colorClass: "text-violet-500", bgClass: "bg-violet-500/10 border-violet-500/30" },
-    { key: "sms", label: "SMS", icon: MessageCircle, colorClass: "text-blue-500", bgClass: "bg-blue-500/10 border-blue-500/30" },
-    { key: "email", label: "Email", icon: Mail, colorClass: "text-amber-500", bgClass: "bg-amber-500/10 border-amber-500/30" },
-    { key: "voicemail", label: "Voicemail", icon: Voicemail, colorClass: "text-red-500", bgClass: "bg-red-500/10 border-red-500/30" },
+    { key: "call", label: "Calls", icon: Phone, colorClass: "text-info", bgClass: "bg-info/10 border-info/30" },
+    { key: "sms", label: "SMS", icon: MessageCircle, colorClass: "text-info", bgClass: "bg-info/10 border-info/30" },
+    { key: "email", label: "Email", icon: Mail, colorClass: "text-warning", bgClass: "bg-warning/10 border-warning/30" },
+    { key: "voicemail", label: "Voicemail", icon: Voicemail, colorClass: "text-primary", bgClass: "bg-primary/10 border-primary/30" },
   ];
   return (
     <div className="flex gap-1.5">
       {filters.map(({ key, label, icon: Icon, colorClass, bgClass }) => (
         <Tooltip key={key}>
           <TooltipTrigger asChild>
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="icon"
               onClick={() => onFilter(key)}
               aria-label={label}
               aria-pressed={activeFilter === key}
               className={cn(
-                "flex items-center justify-center h-8 w-8 rounded-lg border transition-all",
+                "h-8 w-8 shrink-0 rounded-lg",
                 activeFilter === key
                   ? cn(bgClass || "bg-primary/10 border-primary/30 text-primary", colorClass)
                   : "bg-muted/50 border-border text-muted-foreground hover:text-foreground"
               )}
             >
               <Icon className="h-4 w-4" />
-            </button>
+            </Button>
           </TooltipTrigger>
           <TooltipContent>{label}</TooltipContent>
         </Tooltip>
