@@ -9,6 +9,20 @@ import { toast } from "sonner";
 import { Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 
+async function waitForSignIn<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Sign-in is taking too long. Please try again.")), 15_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -31,22 +45,26 @@ export default function Login() {
     e.preventDefault();
     setLoading(true);
 
-    const { error } = await signIn(email, password);
-
-    if (error) {
-      toast.error(error.message || "Failed to sign in");
-      setLoading(false);
-    } else {
+    try {
+      const { error } = await waitForSignIn(signIn(email.trim(), password));
+      if (error) throw error;
       toast.success("Welcome back!");
       navigate(from, { replace: true });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to sign in. Please try again.");
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleGoogleSignIn = async () => {
     setGoogleLoading(true);
-    const { error } = await signInWithGoogle();
-    if (error) {
-      toast.error(error.message || "Failed to sign in with Google");
+    try {
+      const { error } = await waitForSignIn(signInWithGoogle());
+      if (error) throw error;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to sign in with Google. Please try again.");
+    } finally {
       setGoogleLoading(false);
     }
   };
