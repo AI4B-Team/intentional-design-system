@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import type { Tables, TablesInsert } from "@/integrations/supabase/types";
+import type { Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 import { getActiveOrganizationId } from "@/lib/activeOrganization";
 
 export type Comp = Tables<"comps">;
@@ -54,7 +54,7 @@ export function useUpdateComp() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, updates }: { id: string; updates: Partial<Comp> }) => {
+    mutationFn: async ({ id, updates }: { id: string; updates: TablesUpdate<"comps"> }) => {
       const { data, error } = await supabase
         .from("comps")
         .update(updates)
