@@ -55,157 +55,11 @@ import {
   getStageConfig,
 } from "@/lib/transaction-stages";
 import { TCStageCompact } from "@/components/transactions/TCPipelineProgress";
+import { useTransactions, type Transaction } from "@/hooks/useTransactions";
 
-// Mock transaction data - now uses TC stages (under contract and beyond)
-const MOCK_TRANSACTIONS = [
-  {
-    id: "tx-1",
-    propertyId: "1",
-    address: "14060 Sydney Rd",
-    city: "Tampa",
-    state: "FL",
-    zip: "33527",
-    propertyType: "Single Family",
-    contractPrice: 88000,
-    assignmentFee: 8000,
-    arv: 235000,
-    stage: "contract_signed" as TransactionStageId,
-    contractDate: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-    closingDate: addDays(new Date(), 28),
-    nextDeadline: {
-      label: "Earnest Money Due",
-      date: addDays(new Date(), 1),
-    },
-    buyersMatched: 4,
-    buyersInterested: 1,
-    lastActivity: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
-    seller: {
-      name: "Sarah Mitchell",
-      phone: "(512) 555-0147",
-      email: "sarah.mitchell@premierrealty.com",
-    },
-    hasUnreadMessages: false,
-  },
-  {
-    id: "tx-2",
-    propertyId: "2",
-    address: "567 Pine Avenue",
-    city: "Brandon",
-    state: "FL",
-    zip: "33511",
-    propertyType: "Townhouse",
-    contractPrice: 145000,
-    assignmentFee: 12000,
-    arv: 220000,
-    stage: "due_diligence" as TransactionStageId,
-    contractDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
-    closingDate: addDays(new Date(), 21),
-    nextDeadline: {
-      label: "Inspection Deadline",
-      date: addDays(new Date(), 3),
-    },
-    buyersMatched: 6,
-    buyersInterested: 2,
-    lastActivity: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-    seller: {
-      name: "Mike Johnson",
-      phone: "(512) 555-0199",
-      email: "mike.johnson@realestate.com",
-    },
-    hasUnreadMessages: true,
-  },
-  {
-    id: "tx-3",
-    propertyId: "3",
-    address: "890 Maple Drive",
-    city: "Riverview",
-    state: "FL",
-    zip: "33578",
-    propertyType: "Single Family",
-    contractPrice: 210000,
-    assignmentFee: 15000,
-    arv: 320000,
-    stage: "marketing" as TransactionStageId,
-    contractDate: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000),
-    closingDate: addDays(new Date(), 14),
-    nextDeadline: {
-      label: "Find End Buyer",
-      date: addDays(new Date(), 7),
-    },
-    buyersMatched: 8,
-    buyersInterested: 3,
-    lastActivity: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
-    seller: {
-      name: "Linda Williams",
-      phone: "(512) 555-0211",
-      email: "linda.williams@homes.com",
-    },
-    hasUnreadMessages: false,
-  },
-  {
-    id: "tx-4",
-    propertyId: "4",
-    address: "321 Cedar Lane",
-    city: "Valrico",
-    state: "FL",
-    zip: "33594",
-    propertyType: "Single Family",
-    contractPrice: 175000,
-    assignmentFee: 10000,
-    arv: 260000,
-    stage: "closing" as TransactionStageId,
-    contractDate: new Date(Date.now() - 25 * 24 * 60 * 60 * 1000),
-    closingDate: addDays(new Date(), 5),
-    nextDeadline: {
-      label: "Closing Date",
-      date: addDays(new Date(), 5),
-    },
-    buyersMatched: 5,
-    buyersInterested: 1,
-    endBuyer: {
-      name: "Marcus Williams",
-      company: "Tampa Bay Investments",
-    },
-    lastActivity: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString(),
-    seller: {
-      name: "Robert Brown",
-      phone: "(512) 555-0222",
-      email: "robert.brown@email.com",
-    },
-    hasUnreadMessages: false,
-  },
-  {
-    id: "tx-5",
-    propertyId: "5",
-    address: "456 Birch Court",
-    city: "Tampa",
-    state: "FL",
-    zip: "33612",
-    propertyType: "Duplex",
-    contractPrice: 295000,
-    assignmentFee: 18000,
-    arv: 420000,
-    stage: "sold" as TransactionStageId,
-    contractDate: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000),
-    closingDate: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
-    closedAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
-    buyersMatched: 7,
-    buyersInterested: 2,
-    endBuyer: {
-      name: "Jennifer Chen",
-      company: "Sunshine State Holdings",
-    },
-    lastActivity: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
-    seller: {
-      name: "Jessica Davis",
-      phone: "(512) 555-0188",
-      email: "jessica.davis@remax.com",
-    },
-    hasUnreadMessages: false,
-  },
-];
 
-function formatCurrency(value: number): string {
+function formatCurrency(value: number | null): string {
+  if (value == null) return "—";
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
@@ -221,8 +75,9 @@ export default function TransactionsDashboard() {
   const [activeTab, setActiveTab] = useState("active");
   const [showDeadlinesModal, setShowDeadlinesModal] = useState(false);
 
+  const { data: transactions = [], isLoading: txLoading } = useTransactions();
   // Filter transactions
-  const filteredTransactions = MOCK_TRANSACTIONS.filter((tx) => {
+  const filteredTransactions = transactions.filter((tx) => {
     const matchesSearch =
       tx.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
       tx.city.toLowerCase().includes(searchQuery.toLowerCase());
@@ -240,21 +95,21 @@ export default function TransactionsDashboard() {
   });
 
   // Stats
-  const activeTransactions = MOCK_TRANSACTIONS.filter(
+  const activeTransactions = transactions.filter(
     (tx) => tx.stage !== "sold" && tx.stage !== "cancelled"
   );
   const stats = {
     active: activeTransactions.length,
-    dueDiligence: MOCK_TRANSACTIONS.filter(tx => tx.stage === "due_diligence").length,
-    marketing: MOCK_TRANSACTIONS.filter(tx => tx.stage === "marketing").length,
-    closing: MOCK_TRANSACTIONS.filter(tx => tx.stage === "closing").length,
-    sold: MOCK_TRANSACTIONS.filter(tx => tx.stage === "sold").length,
-    totalVolume: MOCK_TRANSACTIONS.filter(tx => tx.stage === "sold").reduce(
-      (sum, tx) => sum + tx.contractPrice,
+    dueDiligence: transactions.filter(tx => tx.stage === "due_diligence").length,
+    marketing: transactions.filter(tx => tx.stage === "marketing").length,
+    closing: transactions.filter(tx => tx.stage === "closing").length,
+    sold: transactions.filter(tx => tx.stage === "sold").length,
+    totalVolume: transactions.filter(tx => tx.stage === "sold").reduce(
+      (sum, tx) => sum + (tx.contractPrice || 0),
       0
     ),
-    totalFees: MOCK_TRANSACTIONS.filter(tx => tx.stage === "sold").reduce(
-      (sum, tx) => sum + tx.assignmentFee,
+    totalFees: transactions.filter(tx => tx.stage === "sold").reduce(
+      (sum, tx) => sum + (tx.assignmentFee || 0),
       0
     ),
   };
@@ -274,7 +129,7 @@ export default function TransactionsDashboard() {
       new Date(a.nextDeadline!.date).getTime() - new Date(b.nextDeadline!.date).getTime()
     );
 
-  const handleViewTransaction = (tx: typeof MOCK_TRANSACTIONS[0]) => {
+  const handleViewTransaction = (tx: Transaction) => {
     navigate(`/transactions/${tx.propertyId}`);
   };
 
@@ -433,7 +288,9 @@ export default function TransactionsDashboard() {
           </div>
 
           <TabsContent value={activeTab} className="mt-4">
-            {filteredTransactions.length === 0 ? (
+            {txLoading ? (
+              <Card className="p-12 text-center text-sm text-muted-foreground">Loading transactions…</Card>
+            ) : filteredTransactions.length === 0 ? (
               <Card className="p-12 text-center">
                 <Home className="h-12 w-12 mx-auto text-muted-foreground/50" />
                 <h3 className="font-semibold mt-4">No Transactions Found</h3>
@@ -541,7 +398,7 @@ export default function TransactionsDashboard() {
 }
 
 interface TransactionCardProps {
-  transaction: typeof MOCK_TRANSACTIONS[0];
+  transaction: Transaction;
   onClick: () => void;
 }
 

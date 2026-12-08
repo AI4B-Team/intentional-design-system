@@ -26,3 +26,6 @@
 - Email/SMS use `comms-send` to verify user/workspace and record provider results in inbox messages and activity; unconfigured attempts await an activity write before returning `not_configured`, keeping attempts traceable without claiming delivery.
 - Scheduled callbacks are `calls` rows (status `scheduled`, follow_up_* fields, `follow_up_completed_at` when done) so the dialer and Calendar share one source; call stats exclude scheduled rows.
 - Queue totals are recomputed from queue contacts in the client after adds/removes/skips, because the stats database function is not executable by signed-in users.
+- Deal tools (Marketplace, Buyers, Market Analyzer, Offers, Title) show only stored rows or provider results; unknown values render "—" and unsupported actions use `ComingSoon`, so nothing presents invented numbers as real.
+- Marketplace listings are org-scoped `dispo_deals` (active/under_contract/sold) via `useMarketplaceDeals`; ARV and buyer matches are computed only from real comps and buy boxes in `src/lib/dealMatching.ts`.
+- POF and title report files reuse the private `org-documents` bucket with `<org_id>/<uuid>/<name>` paths and 5-minute signed links; offer sends record `offer_deliveries` and go through `comms-send`.

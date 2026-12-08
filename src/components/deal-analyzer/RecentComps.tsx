@@ -34,67 +34,24 @@ interface RecentCompsProps {
   onViewAllComps?: () => void;
 }
 
-// Mock data for demonstration
-const mockComps: CompProperty[] = [
-  {
-    id: "1",
-    address: "1423 Oak Street",
-    city: "Austin, TX",
-    salePrice: 485000,
-    saleDate: "2025-12-15",
-    sqft: 1850,
-    beds: 3,
-    baths: 2,
-    pricePerSqft: 262,
-    distanceMiles: 0.3,
-    similarity: 94,
-  },
-  {
-    id: "2",
-    address: "789 Maple Avenue",
-    city: "Austin, TX",
-    salePrice: 465000,
-    saleDate: "2025-11-28",
-    sqft: 1780,
-    beds: 3,
-    baths: 2,
-    pricePerSqft: 261,
-    distanceMiles: 0.5,
-    similarity: 89,
-  },
-  {
-    id: "3",
-    address: "2156 Pine Road",
-    city: "Austin, TX",
-    salePrice: 498000,
-    saleDate: "2025-10-10",
-    sqft: 1920,
-    beds: 4,
-    baths: 2.5,
-    pricePerSqft: 259,
-    distanceMiles: 0.7,
-    similarity: 85,
-  },
-];
-
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(value);
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value);
 }
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+function formatDate(date: string) {
+  if (!date) return "—";
+  return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function RecentComps({ comps = mockComps, subjectAddress, onViewAllComps }: RecentCompsProps) {
+export function RecentComps({ comps = [], subjectAddress, onViewAllComps }: RecentCompsProps) {
+  if (comps.length === 0) {
+    return (
+      <Card className="p-5 text-center">
+        <h3 className="font-semibold text-foreground mb-1">Recent Comparable Sales</h3>
+        <p className="text-small text-muted-foreground">No comps found{subjectAddress ? ` for ${subjectAddress}` : ""}. Pull comps from ATTOM in the Comp Search.</p>
+      </Card>
+    );
+  }
   return (
     <Card className="p-5">
       <div className="flex items-center justify-between mb-4">

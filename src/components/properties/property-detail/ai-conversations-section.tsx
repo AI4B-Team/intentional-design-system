@@ -30,12 +30,11 @@ import {
   Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ComingSoon } from "@/components/shared/ComingSoon";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   useClosebotConnection,
   useClosebotConversations,
-  useTriggerClosebotConversation,
-  MOCK_CLOSEBOT_BOTS,
   type ClosebotConversation,
 } from "@/hooks/useClosebotIntegration";
 
@@ -207,7 +206,6 @@ function ConversationCard({ conversation }: { conversation: ClosebotConversation
 export function AIConversationsSection({ propertyId, ownerPhone }: AIConversationsSectionProps) {
   const { data: connection, isLoading: connectionLoading } = useClosebotConnection();
   const { data: conversations, isLoading: conversationsLoading, refetch } = useClosebotConversations(propertyId);
-  const triggerConversation = useTriggerClosebotConversation();
 
   const isConnected = connection?.is_active;
   const hasPhone = !!ownerPhone;
@@ -222,15 +220,6 @@ export function AIConversationsSection({ propertyId, ownerPhone }: AIConversatio
       return () => clearInterval(interval);
     }
   }, [activeConversation, refetch]);
-
-  const handleStartConversation = (botType: "seller_qualification" | "buyer_qualification" | "followup") => {
-    if (!ownerPhone) return;
-    triggerConversation.mutate({
-      propertyId,
-      botType,
-      phoneNumber: ownerPhone,
-    });
-  };
 
   if (connectionLoading) {
     return null;
@@ -270,37 +259,12 @@ export function AIConversationsSection({ propertyId, ownerPhone }: AIConversatio
           </div>
 
           {hasPhone ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={triggerConversation.isPending || !!activeConversation}
-                >
-                  {triggerConversation.isPending ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  ) : (
-                    <Play className="h-4 w-4 mr-2" />
-                  )}
-                  Start AI Conversation
-                  <ChevronDown className="h-4 w-4 ml-2" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => handleStartConversation("seller_qualification")}>
-                  <Sparkles className="h-4 w-4 mr-2" />
-                  Seller Qualification Bot
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleStartConversation("followup")}>
-                  <MessageSquare className="h-4 w-4 mr-2" />
-                  Follow-up Bot
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleStartConversation("buyer_qualification")}>
-                  <Bot className="h-4 w-4 mr-2" />
-                  Buyer Qualification Bot
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <ComingSoon label="Coming soon: starting conversations needs a live Closebot connection">
+              <Button variant="primary" size="sm" disabled>
+                <Play className="h-4 w-4 mr-2" />
+                Start AI Conversation
+              </Button>
+            </ComingSoon>
           ) : (
             <Badge variant="warning" size="sm">
               <AlertCircle className="h-3 w-3 mr-1" />

@@ -12,7 +12,6 @@ interface D4DScanOverlayProps {
 export function D4DScanOverlay({ onComplete, onStop }: D4DScanOverlayProps) {
   const [currentPhase, setCurrentPhase] = useState(0);
   const [progress, setProgress] = useState(0);
-  const [propertiesFound, setPropertiesFound] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
   const isPausedRef = useRef(false);
@@ -61,7 +60,6 @@ export function D4DScanOverlay({ onComplete, onStop }: D4DScanOverlayProps) {
       stepRef.current = step;
       const p = startProg + ((endProg - startProg) * step) / steps;
       setProgress(Math.min(p, 100));
-      setPropertiesFound(prev => prev + Math.floor(Math.random() * 40));
       if (step >= steps) {
         clearInterval(intervalRef.current!);
         intervalRef.current = null;
@@ -127,7 +125,7 @@ export function D4DScanOverlay({ onComplete, onStop }: D4DScanOverlayProps) {
 
         <div className="text-center">
           <h3 className="font-bold text-sm">AI D4D Scanner {isComplete ? "Complete" : isPaused ? "Paused" : "Active"}</h3>
-          <p className="text-xs text-muted-foreground mt-1">{isComplete ? `Found ${propertiesFound.toLocaleString()} properties` : isPaused ? "Scan paused" : phase.label}</p>
+          <p className="text-xs text-muted-foreground mt-1">{isComplete ? "Scan complete" : isPaused ? "Scan paused" : phase.label}</p>
         </div>
 
         {/* Progress bar */}
@@ -140,7 +138,6 @@ export function D4DScanOverlay({ onComplete, onStop }: D4DScanOverlayProps) {
           </div>
           <div className="flex justify-between text-[10px] text-muted-foreground">
             <span>{Math.round(progress)}% complete</span>
-            <span>{propertiesFound.toLocaleString()} properties scanned</span>
           </div>
         </div>
 

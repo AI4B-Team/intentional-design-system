@@ -19,6 +19,9 @@ import {
   Home,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Link } from "react-router-dom";
+import { getPropertyByAddress } from "@/lib/attom";
+import { pullSoldComps, saveCompSearch, type AttomComp } from "@/lib/attomComps";
 import {
   CompSearchFilters,
   CompCard,
@@ -49,157 +52,34 @@ function formatCurrency(value: number): string {
   }).format(value);
 }
 
-// Mock data generator
-function generateMockComps(filters: CompFilters): CompResult[] {
-  const baseAddress = filters.address || `${filters.city}, ${filters.state}`;
-  const mockComps: CompResult[] = [
-    {
-      id: "1",
-      address: "125 Oak Lane",
-      city: filters.city || "Austin",
-      state: filters.state || "TX",
-      zip: "78701",
-      latitude: 30.2672 + 0.005,
-      longitude: -97.7431 + 0.003,
-      salePrice: 285000,
-      listPrice: 289000,
-      saleDate: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString(),
-      beds: 3,
-      baths: 2,
-      sqft: 1850,
-      lotSqft: 7500,
-      yearBuilt: 1998,
-      distance: 0.3,
-      pricePerSqft: 154,
-      condition: "Good",
-      saleType: "standard",
-      daysOnMarket: 12,
-      garage: 2,
-      pool: false,
-    },
-    {
-      id: "2",
-      address: "89 Maple Drive",
-      city: filters.city || "Austin",
-      state: filters.state || "TX",
-      zip: "78701",
-      latitude: 30.2672 - 0.004,
-      longitude: -97.7431 + 0.006,
-      salePrice: 275000,
-      listPrice: 279000,
-      saleDate: new Date(Date.now() - 22 * 24 * 60 * 60 * 1000).toISOString(),
-      beds: 3,
-      baths: 2,
-      sqft: 1780,
-      lotSqft: 6800,
-      yearBuilt: 2001,
-      distance: 0.5,
-      pricePerSqft: 155,
-      condition: "Good",
-      saleType: "standard",
-      daysOnMarket: 18,
-      garage: 2,
-      pool: false,
-    },
-    {
-      id: "3",
-      address: "342 Elm Street",
-      city: filters.city || "Austin",
-      state: filters.state || "TX",
-      zip: "78702",
-      latitude: 30.2672 + 0.008,
-      longitude: -97.7431 - 0.004,
-      salePrice: 295000,
-      listPrice: 299000,
-      saleDate: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString(),
-      beds: 4,
-      baths: 2,
-      sqft: 2000,
-      lotSqft: 8200,
-      yearBuilt: 1995,
-      distance: 0.7,
-      pricePerSqft: 148,
-      condition: "Excellent",
-      saleType: "standard",
-      daysOnMarket: 8,
-      garage: 2,
-      pool: true,
-    },
-    {
-      id: "4",
-      address: "201 Pine Court",
-      city: filters.city || "Austin",
-      state: filters.state || "TX",
-      zip: "78701",
-      latitude: 30.2672 - 0.006,
-      longitude: -97.7431 - 0.007,
-      salePrice: 265000,
-      listPrice: 275000,
-      saleDate: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString(),
-      beds: 3,
-      baths: 2,
-      sqft: 1720,
-      lotSqft: 6500,
-      yearBuilt: 2003,
-      distance: 0.8,
-      pricePerSqft: 154,
-      condition: "Fair",
-      saleType: "standard",
-      daysOnMarket: 35,
-      garage: 1,
-      pool: false,
-    },
-    {
-      id: "5",
-      address: "567 Cedar Ave",
-      city: filters.city || "Austin",
-      state: filters.state || "TX",
-      zip: "78702",
-      latitude: 30.2672 + 0.01,
-      longitude: -97.7431 + 0.008,
-      salePrice: 280000,
-      listPrice: 285000,
-      saleDate: new Date(Date.now() - 75 * 24 * 60 * 60 * 1000).toISOString(),
-      beds: 3,
-      baths: 2.5,
-      sqft: 1880,
-      lotSqft: 7200,
-      yearBuilt: 2005,
-      distance: 1.1,
-      pricePerSqft: 149,
-      condition: "Good",
-      saleType: "standard",
-      daysOnMarket: 21,
-      garage: 2,
-      pool: false,
-    },
-    {
-      id: "6",
-      address: "890 Birch Road",
-      city: filters.city || "Austin",
-      state: filters.state || "TX",
-      zip: "78703",
-      latitude: 30.2672 - 0.009,
-      longitude: -97.7431 + 0.01,
-      salePrice: 258000,
-      listPrice: 265000,
-      saleDate: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString(),
-      beds: 3,
-      baths: 2,
-      sqft: 1650,
-      lotSqft: 6200,
-      yearBuilt: 1992,
-      distance: 1.3,
-      pricePerSqft: 156,
-      condition: "Fair",
-      saleType: "reo",
-      daysOnMarket: 45,
-      garage: 2,
-      pool: false,
-    },
-  ];
+const SALE_TYPE = (t: string | null): CompResult["saleType"] => {
+  const v = (t || "").toLowerCase();
+  if (v.includes("reo") || v.includes("bank") || v.includes("foreclos")) return "reo";
+  if (v.includes("short")) return "short_sale";
+  if (v.includes("auction")) return "auction";
+  return "standard";
+};
 
-  return mockComps;
+function toCompResult(c: AttomComp, i: number): CompResult {
+  return {
+    id: c.source_id || `attom-${i}`,
+    address: c.address || "—",
+    city: c.city || "",
+    state: c.state || "",
+    zip: c.zip || "",
+    latitude: c.latitude,
+    longitude: c.longitude,
+    salePrice: c.sale_price,
+    saleDate: c.sale_date,
+    beds: c.beds,
+    baths: c.baths,
+    sqft: c.sqft,
+    yearBuilt: c.year_built,
+    distance: c.distance_miles,
+    pricePerSqft: c.price_per_sqft,
+    condition: "—",
+    saleType: SALE_TYPE(c.sale_type),
+  };
 }
 
 export function CompSearchTab({ initialAddress, onARVCalculated }: CompSearchTabProps) {
@@ -220,38 +100,52 @@ export function CompSearchTab({ initialAddress, onARVCalculated }: CompSearchTab
   // Detail modal
   const [detailComp, setDetailComp] = React.useState<CompResult | null>(null);
 
-  // Subject property (mock)
   const [subject, setSubject] = React.useState<SubjectProperty | null>(null);
+  const [notice, setNotice] = React.useState<null | "not_configured" | string>(null);
 
-  // Handle search
+  // Real search: look up the subject in ATTOM, then pull recorded sales near it.
   const handleSearch = async () => {
     setIsSearching(true);
     setHasSearched(true);
-
-    // Simulate API call
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-
-    const mockComps = generateMockComps(filters);
-    setResults(mockComps);
-
-    // Mock subject from address
-    if (filters.address) {
-      setSubject({
-        address: filters.address,
-        city: filters.city || "Austin",
-        state: filters.state || "TX",
-        zip: filters.zip || "78701",
-        latitude: 30.2672,
-        longitude: -97.7431,
-        beds: 3,
-        baths: 2,
-        sqft: 1850,
-        yearBuilt: 1985,
-        condition: "Fair",
+    setNotice(null);
+    setResults([]);
+    setSelectedIds([]);
+    setAdjustments({});
+    try {
+      let subj: SubjectProperty | null = null;
+      if (filters.address) {
+        const prop = await getPropertyByAddress(filters.address, filters.city, filters.state, filters.zip);
+        if ((prop as { error?: string }).error?.includes("not configured")) { setNotice("not_configured"); return; }
+        if (prop.success && prop.data) {
+          subj = {
+            address: filters.address, city: filters.city, state: filters.state, zip: filters.zip,
+            latitude: prop.data.latitude ?? undefined, longitude: prop.data.longitude ?? undefined,
+            beds: prop.data.beds, baths: prop.data.baths, sqft: prop.data.sqft, yearBuilt: prop.data.year_built,
+            condition: "—",
+          };
+        }
+      }
+      setSubject(subj);
+      const pull = await pullSoldComps({
+        latitude: subj?.latitude, longitude: subj?.longitude, postalcode: filters.zip || null,
+        radius: filters.radius, months: filters.soldWithinMonths,
       });
+      if (pull.status === "not_configured") { setNotice("not_configured"); return; }
+      if (pull.status === "error") { setNotice(pull.message); return; }
+      const f = filters;
+      const comps = pull.comps.filter((c) =>
+        (f.bedsMin == null || (c.beds ?? -1) >= f.bedsMin) && (f.bedsMax == null || (c.beds ?? 99) <= f.bedsMax) &&
+        (f.bathsMin == null || (c.baths ?? -1) >= f.bathsMin) && (f.bathsMax == null || (c.baths ?? 99) <= f.bathsMax) &&
+        (f.sqftMin == null || (c.sqft ?? -1) >= f.sqftMin) && (f.sqftMax == null || (c.sqft ?? 1e9) <= f.sqftMax) &&
+        (f.yearBuiltMin == null || (c.year_built ?? -1) >= f.yearBuiltMin) && (f.yearBuiltMax == null || (c.year_built ?? 9999) <= f.yearBuiltMax),
+      );
+      setResults(comps.map(toCompResult));
+      await saveCompSearch({ address: filters.address || filters.zip, city: filters.city, state: filters.state, zip: filters.zip, params: { ...filters }, comps });
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Comps lookup failed");
+    } finally {
+      setIsSearching(false);
     }
-
-    setIsSearching(false);
   };
 
   // Sort results
@@ -398,12 +292,10 @@ export function CompSearchTab({ initialAddress, onARVCalculated }: CompSearchTab
   };
 
   // Stats
-  const avgPrice = results.length > 0
-    ? results.reduce((sum, r) => sum + r.salePrice, 0) / results.length
-    : 0;
-  const avgPricePerSqft = results.length > 0
-    ? results.reduce((sum, r) => sum + r.pricePerSqft, 0) / results.length
-    : 0;
+  const pricedR = results.filter((r) => r.salePrice);
+  const ppsfR = results.filter((r) => r.pricePerSqft);
+  const avgPrice = pricedR.length ? pricedR.reduce((sum, r) => sum + r.salePrice, 0) / pricedR.length : 0;
+  const avgPricePerSqft = ppsfR.length ? ppsfR.reduce((sum, r) => sum + r.pricePerSqft, 0) / ppsfR.length : 0;
 
   return (
     <div className="space-y-4">
@@ -500,7 +392,17 @@ export function CompSearchTab({ initialAddress, onARVCalculated }: CompSearchTab
             </Card>
           )}
 
-          {hasSearched && !isSearching && results.length === 0 && (
+          {hasSearched && !isSearching && notice === "not_configured" && (
+            <Card className="p-12 flex flex-col items-center justify-center text-center gap-3">
+              <h3 className="text-h3 font-semibold">Connect ATTOM To Pull Comps</h3>
+              <p className="text-body text-muted-foreground max-w-md">Comparable sales come from ATTOM property data. Add your ATTOM key to pull real recorded sales.</p>
+              <Button asChild><Link to="/settings/integrations">Open Integrations</Link></Button>
+            </Card>
+          )}
+          {hasSearched && !isSearching && notice && notice !== "not_configured" && (
+            <Card className="p-6 text-center text-sm text-destructive">Couldn't load comps: {notice}</Card>
+          )}
+          {hasSearched && !isSearching && !notice && results.length === 0 && (
             <Card className="p-12 flex flex-col items-center justify-center text-center">
               <div className="h-16 w-16 rounded-full bg-surface-secondary flex items-center justify-center mb-4">
                 <Home className="h-8 w-8 text-muted-foreground" />

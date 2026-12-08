@@ -10,10 +10,70 @@ const ATTOM_API_KEY = Deno.env.get("ATTOM_API_KEY");
 const BASE_URL = "https://api.gateway.attomdata.com/propertyapi/v1.0.0";
 
 interface AttomRequestBody {
-  action: "property" | "avm" | "test";
+  action: "property" | "avm" | "test" | "comps" | "status";
   address1?: string;
   address2?: string;
   propertyId?: string;
+  latitude?: number;
+  longitude?: number;
+  postalcode?: string;
+  radius?: number;
+  months?: number;
+}
+
+const ymd = (d: Date) => `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+
+// Real recorded sales near a point (or in a ZIP) from ATTOM's sale snapshot.
+async function fetchSoldComps(body: AttomRequestBody) {
+  const months = Math.min(Math.max(body.months || 6, 1), 24);
+  const start = new Date();
+  start.setMonth(start.getMonth() - months);
+  const params = new URLSearchParams({
+    startsalesearchdate: ymd(start),
+    endsalesearchdate: ymd(new Date()),
+    pagesize: "50",
+    minsaleamt: "10000",
+  });
+  if (body.latitude != null && body.longitude != null) {
+    params.set("latitude", String(body.latitude));
+    params.set("longitude", String(body.longitude));
+    params.set("radius", String(Math.min(Math.max(body.radius || 1, 0.25), 10)));
+  } else if (body.postalcode) {
+    params.set("postalcode", body.postalcode);
+  } else {
+    throw new Error("latitude/longitude or postalcode is required");
+  }
+  const res = await fetch(`${BASE_URL}/sale/snapshot?${params}`, {
+    headers: { Accept: "application/json", apikey: ATTOM_API_KEY || "" },
+  });
+  if (res.status === 400 || res.status === 404) return [];
+  if (!res.ok) throw new Error(`ATTOM comps error: ${res.status}`);
+  const data = await res.json();
+  // deno-lint-ignore no-explicit-any
+  return (data.property || []).map((p: any) => {
+    const sqft = p.building?.size?.universalsize || p.building?.size?.livingsize || null;
+    const price = p.sale?.amount?.saleamt || null;
+    return {
+      source_id: p.identifier?.attomId ? String(p.identifier.attomId) : null,
+      address: p.address?.line1 || p.address?.oneLine || null,
+      city: p.address?.locality || null,
+      state: p.address?.countrySubd || null,
+      zip: p.address?.postal1 || null,
+      latitude: p.location?.latitude ? parseFloat(p.location.latitude) : null,
+      longitude: p.location?.longitude ? parseFloat(p.location.longitude) : null,
+      distance_miles: p.location?.distance != null ? Number(p.location.distance) : null,
+      property_type: p.summary?.proptype || p.summary?.propclass || null,
+      beds: p.building?.rooms?.beds ?? null,
+      baths: p.building?.rooms?.bathstotal ?? null,
+      sqft,
+      year_built: p.summary?.yearbuilt || null,
+      sale_price: price,
+      sale_date: p.sale?.saleTransDate || p.sale?.amount?.salerecdate || null,
+      sale_type: p.sale?.amount?.saletranstype || null,
+      price_per_sqft: price && sqft ? Math.round(price / sqft) : null,
+      source: "attom",
+    };
+  });
 }
 
 function mapAttomToProperty(data: any) {
@@ -122,15 +182,33 @@ serve(async (req) => {
   }
 
   try {
-    // Check for API key
-    if (!ATTOM_API_KEY) {
-      return new Response(
-        JSON.stringify({ error: "ATTOM API key not configured" }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    // Only signed-in app users may use the paid data provider
+    const authHeader = req.headers.get("Authorization") || "";
+    const supa = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: userData } = await supa.auth.getUser();
+    if (!userData?.user) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     const body: AttomRequestBody = await req.json();
+
+    if (body.action === "status") {
+      return new Response(JSON.stringify({ configured: !!ATTOM_API_KEY }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    if (!ATTOM_API_KEY) {
+      return new Response(
+        JSON.stringify({ error: "ATTOM API key not configured", code: "not_configured" }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (body.action === "comps") {
+      const comps = await fetchSoldComps(body);
+      return new Response(JSON.stringify({ success: true, data: comps }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
 
     if (body.action === "test") {
       const success = await testConnection();

@@ -46,128 +46,31 @@ import { TCAIBuyerMatching } from "@/components/transactions/TCAIBuyerMatching";
 import { TCStakeholders } from "@/components/transactions/TCStakeholders";
 import { TCDocumentChecklist } from "@/components/transactions/TCDocumentChecklist";
 import { TransactionRoadmapChecklist } from "@/components/transactions/TransactionRoadmapChecklist";
-
-// Mock transaction data
-const MOCK_TRANSACTIONS = [
-  {
-    id: "tx-1",
-    propertyId: "1",
-    address: "14060 Sydney Rd",
-    city: "Tampa",
-    state: "FL",
-    zip: "33527",
-    propertyType: "Single Family",
-    contractPrice: 88000,
-    assignmentFee: 8000,
-    arv: 235000,
-    beds: 3,
-    baths: 2,
-    sqft: 1850,
-    yearBuilt: 2005,
-    stage: "contract_signed" as TransactionStageId,
-    contractDate: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-    seller: {
-      name: "Sarah Mitchell",
-      phone: "(512) 555-0147",
-      email: "sarah.mitchell@premierrealty.com",
-      brokerage: "Premier Realty Group",
-    },
-  },
-  {
-    id: "tx-2",
-    propertyId: "2",
-    address: "567 Pine Avenue",
-    city: "Brandon",
-    state: "FL",
-    zip: "33511",
-    propertyType: "Townhouse",
-    contractPrice: 145000,
-    assignmentFee: 12000,
-    arv: 220000,
-    beds: 3,
-    baths: 2,
-    sqft: 1600,
-    yearBuilt: 2010,
-    stage: "due_diligence" as TransactionStageId,
-    contractDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
-    seller: {
-      name: "Mike Johnson",
-      phone: "(512) 555-0199",
-      email: "mike.johnson@realestate.com",
-      brokerage: "RE/MAX Elite",
-    },
-  },
-  {
-    id: "tx-3",
-    propertyId: "3",
-    address: "890 Maple Drive",
-    city: "Riverview",
-    state: "FL",
-    zip: "33578",
-    propertyType: "Single Family",
-    contractPrice: 210000,
-    assignmentFee: 15000,
-    arv: 320000,
-    beds: 4,
-    baths: 2.5,
-    sqft: 2200,
-    yearBuilt: 2008,
-    stage: "marketing" as TransactionStageId,
-    contractDate: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000),
-    seller: {
-      name: "Linda Williams",
-      phone: "(512) 555-0211",
-      email: "linda.williams@homes.com",
-      brokerage: "Homes & Co",
-    },
-  },
-  {
-    id: "tx-4",
-    propertyId: "4",
-    address: "321 Cedar Lane",
-    city: "Valrico",
-    state: "FL",
-    zip: "33594",
-    propertyType: "Single Family",
-    contractPrice: 175000,
-    assignmentFee: 10000,
-    arv: 260000,
-    beds: 3,
-    baths: 2,
-    sqft: 1700,
-    yearBuilt: 2003,
-    stage: "closing" as TransactionStageId,
-    contractDate: new Date(Date.now() - 25 * 24 * 60 * 60 * 1000),
-    seller: null,
-  },
-  {
-    id: "tx-5",
-    propertyId: "5",
-    address: "456 Birch Court",
-    city: "Tampa",
-    state: "FL",
-    zip: "33612",
-    propertyType: "Duplex",
-    contractPrice: 295000,
-    assignmentFee: 18000,
-    arv: 420000,
-    beds: 4,
-    baths: 3,
-    sqft: 2400,
-    yearBuilt: 2012,
-    stage: "sold" as TransactionStageId,
-    contractDate: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000),
-    seller: {
-      name: "Jessica Davis",
-      phone: "(512) 555-0188",
-      email: "jessica.davis@remax.com",
-      brokerage: "RE/MAX Premier",
-    },
-  },
-];
+import { useTransaction, type Transaction } from "@/hooks/useTransactions";
 
 export default function TransactionRoadmapPage() {
   const { id } = useParams();
+  const { data: transaction, isLoading } = useTransaction(id);
+  if (isLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center min-h-[50vh] text-muted-foreground">Loading transaction…</div>
+      </AppLayout>
+    );
+  }
+  if (!transaction) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center min-h-[50vh]">
+          <p className="text-muted-foreground">Transaction not found</p>
+        </div>
+      </AppLayout>
+    );
+  }
+  return <TransactionRoadmapContent key={transaction.propertyId} transaction={transaction} />;
+}
+
+function TransactionRoadmapContent({ transaction }: { transaction: Transaction }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
@@ -183,8 +86,6 @@ export default function TransactionRoadmapPage() {
     followUpDays?: number;
   } | null;
 
-  // Find transaction by propertyId
-  const transaction = MOCK_TRANSACTIONS.find((t) => t.propertyId === id);
 
   // Initialize critical dates
   const [criticalDates, setCriticalDates] = useState<CriticalDate[]>(() => {
@@ -266,8 +167,7 @@ export default function TransactionRoadmapPage() {
     );
   }
 
-  // Mock contact for demo
-  const mockContact = transaction.seller ? {
+  const sellerContact = transaction.seller ? {
     name: transaction.seller.name,
     type: "agent" as const,
     phone: transaction.seller.phone,
@@ -275,15 +175,10 @@ export default function TransactionRoadmapPage() {
     brokerage: transaction.seller.brokerage,
   } : null;
 
-  // Mock images
-  const propertyImages = [
-    `https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&h=600&fit=crop`,
-    `https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&h=600&fit=crop`,
-    `https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=800&h=600&fit=crop`,
-    `https://images.unsplash.com/photo-1560184897-ae75f418493e?w=800&h=600&fit=crop`,
-  ];
+  const propertyImages = transaction.photos;
 
-  const formatCurrency = (amount: number) => {
+  const formatCurrency = (amount: number | null) => {
+    if (amount == null) return "—";
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: "USD",
@@ -404,11 +299,15 @@ export default function TransactionRoadmapPage() {
                 {/* Image Gallery */}
                 <Card className="overflow-hidden">
                   <div className="relative aspect-[4/3]">
-                    <img
-                      src={propertyImages[currentImageIndex]}
-                      alt={`Property ${currentImageIndex + 1}`}
-                      className="w-full h-full object-cover"
-                    />
+                    {propertyImages.length ? (
+                      <img
+                        src={propertyImages[currentImageIndex]}
+                        alt={`Property ${currentImageIndex + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-muted flex items-center justify-center text-sm text-muted-foreground">No photos added</div>
+                    )}
                     <div className="absolute inset-0 flex items-center justify-between p-2">
                       <Button
                         variant="secondary"
@@ -500,7 +399,7 @@ export default function TransactionRoadmapPage() {
                     <div className="flex items-center justify-between">
                       <span className="text-muted-foreground">% of ARV</span>
                       <span className="font-medium text-primary">
-                        {Math.round((transaction.contractPrice / transaction.arv) * 100)}%
+                        {transaction.contractPrice && transaction.arv ? `${Math.round((transaction.contractPrice / transaction.arv) * 100)}%` : "—"}
                       </span>
                     </div>
                     <div className="pt-3 border-t">
@@ -515,9 +414,9 @@ export default function TransactionRoadmapPage() {
                 </Card>
 
                 {/* Contact Panel */}
-                {mockContact && (
+                {sellerContact && (
                   <ContactPanel
-                    contact={mockContact}
+                    contact={sellerContact}
                     propertyAddress={transaction.address}
                     propertyPrice={transaction.contractPrice}
                   />
@@ -526,7 +425,6 @@ export default function TransactionRoadmapPage() {
                 {/* Buyers Panel */}
                 <BuyersPanel
                   viewMode="flip"
-                  onShowOnMap={() => {}}
                   propertyAddress={transaction.address}
                 />
               </div>
@@ -594,10 +492,11 @@ export default function TransactionRoadmapPage() {
                   <TabsContent value="buyers" className="mt-0">
                     <TCAIBuyerMatching
                       propertyAddress={transaction.address}
-                      askingPrice={transaction.contractPrice + transaction.assignmentFee}
+                      askingPrice={transaction.contractPrice != null ? transaction.contractPrice + (transaction.assignmentFee || 0) : null}
                       arv={transaction.arv}
                       propertyType={transaction.propertyType}
-                      market={transaction.city}
+                      zip={transaction.zip}
+                      market={`${transaction.city}, ${transaction.state}`}
                     />
                   </TabsContent>
                   

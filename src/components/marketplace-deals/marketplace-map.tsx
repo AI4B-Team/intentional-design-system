@@ -9,7 +9,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { MarketplaceDeal } from "@/hooks/useMockDeals";
+import { MarketplaceDeal } from "@/hooks/useMarketplaceDeals";
 import { cn } from "@/lib/utils";
 import { generateD4DProperties, getDistressColor, type D4DProperty } from "./d4d-scan-data";
 import { D4DScanPanel } from "./D4DScanPanel";
@@ -100,9 +100,12 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
         minPricePerSqft: 0, maxPricePerSqft: 500,
       };
     }
-    const prices = deals.map(d => d.price);
-    const sqfts = deals.map(d => d.sqft);
-    const pricesPerSqft = deals.map(d => Math.round(d.price / d.sqft));
+    const prices = deals.map(d => d.price).filter((n): n is number => n != null);
+    const sqfts = deals.map(d => d.sqft).filter((n): n is number => n != null);
+    const pricesPerSqft = deals.filter(d => d.price && d.sqft).map(d => Math.round((d.price as number) / (d.sqft as number)));
+    if (!prices.length) prices.push(0, 1000000);
+    if (!sqfts.length) sqfts.push(0, 5000);
+    if (!pricesPerSqft.length) pricesPerSqft.push(0, 500);
     return {
       minPrice: Math.min(...prices),
       maxPrice: Math.max(...prices),
@@ -116,11 +119,12 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
   // Filter deals based on slider values
   const filteredDeals = useMemo(() => {
     return deals.filter(deal => {
-      const pricePerSqft = deal.price / deal.sqft;
+      // Unknown values never exclude a deal
+      const pricePerSqft = deal.price && deal.sqft ? deal.price / deal.sqft : null;
       return (
-        deal.price >= priceRange[0] && deal.price <= priceRange[1] &&
-        deal.sqft >= sqftRange[0] && deal.sqft <= sqftRange[1] &&
-        pricePerSqft >= pricePerSqftRange[0] && pricePerSqft <= pricePerSqftRange[1]
+        (deal.price == null || (deal.price >= priceRange[0] && deal.price <= priceRange[1])) &&
+        (deal.sqft == null || (deal.sqft >= sqftRange[0] && deal.sqft <= sqftRange[1])) &&
+        (pricePerSqft == null || (pricePerSqft >= pricePerSqftRange[0] && pricePerSqft <= pricePerSqftRange[1]))
       );
     });
   }, [deals, priceRange, sqftRange, pricePerSqftRange]);
@@ -190,8 +194,8 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
 
   // Analyze deals within the drawn area
   const analyzeArea = useCallback((polygon: [number, number][]) => {
-    const dealsInArea = deals.filter(deal => 
-      isPointInPolygon([deal.lat, deal.lng], polygon)
+    const dealsInArea = deals.filter(deal =>
+      deal.lat != null && deal.lng != null && isPointInPolygon([deal.lat, deal.lng], polygon)
     );
     
     if (dealsInArea.length === 0) {
@@ -205,16 +209,15 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
       return;
     }
     
-    const avgArv = dealsInArea.reduce((sum, d) => sum + d.arv, 0) / dealsInArea.length;
-    const avgDiscount = dealsInArea.reduce((sum, d) => sum + (100 - d.arvPercent), 0) / dealsInArea.length;
-    
-    // Mock AI deal density (properties per sq mile estimate)
-    const aiDealDensity = Math.min(10, dealsInArea.length * 0.8 + Math.random() * 2);
-    
-    // Mock flip count based on tags
-    const flipCount = dealsInArea.filter(d => 
+    const withArv = dealsInArea.filter(d => d.arv != null);
+    const withPct = dealsInArea.filter(d => d.arvPercent != null);
+    const avgArv = withArv.length ? withArv.reduce((sum, d) => sum + (d.arv as number), 0) / withArv.length : 0;
+    const avgDiscount = withPct.length ? withPct.reduce((sum, d) => sum + (100 - (d.arvPercent as number)), 0) / withPct.length : 0;
+    // Real count of listings in the drawn area (no estimated density)
+    const aiDealDensity = dealsInArea.length;
+    const flipCount = dealsInArea.filter(d =>
       d.tags.some(t => t.toLowerCase().includes('flip') || t.toLowerCase().includes('fixer'))
-    ).length || Math.floor(dealsInArea.length * 0.3);
+    ).length;
     
     setAnalysisResult({
       propertyCount: dealsInArea.length,
@@ -312,7 +315,8 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
     
     // Add markers for filtered deals
     filteredDeals.forEach((deal) => {
-      const formattedPrice = deal.price >= 1000000 
+      if (deal.lat == null || deal.lng == null) return; // only real map locations
+      const formattedPrice = deal.price == null ? "—" : deal.price >= 1000000 
         ? `${(deal.price / 1000000).toFixed(1)}M` 
         : `${Math.round(deal.price / 1000)}K`;
 
@@ -331,8 +335,8 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
           <img src="${deal.imageUrl}" alt="${deal.address}" class="w-full h-24 object-cover rounded-md mb-2" />
           <p class="font-semibold text-sm">${deal.address}</p>
           <p class="text-xs text-gray-500">${deal.city}, ${deal.state} ${deal.zip}</p>
-          <p class="text-lg font-bold text-emerald-600 mt-1">$${deal.price.toLocaleString()}</p>
-          <p class="text-xs text-gray-500 mb-2">${deal.beds} bd | ${deal.baths} ba | ${deal.sqft.toLocaleString()} sqft</p>
+          <p class="text-lg font-bold text-emerald-600 mt-1">${deal.price != null ? "$" + deal.price.toLocaleString() : "—"}</p>
+          <p class="text-xs text-gray-500 mb-2">${deal.beds ?? "—"} bd | ${deal.baths ?? "—"} ba | ${deal.sqft != null ? deal.sqft.toLocaleString() : "—"} sqft</p>
           <button
             data-street-view
             data-lat="${deal.lat}"
@@ -627,6 +631,7 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
         <TooltipProvider delayDuration={0}>
           <Tooltip>
             <TooltipTrigger asChild>
+              <span tabIndex={0} className={cn(!scanActive && "cursor-not-allowed")}>
               <Button
                 variant={scanActive ? "default" : "outline"}
                 className={cn(
@@ -634,13 +639,14 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
                   scanActive ? "bg-destructive text-destructive-foreground hover:bg-destructive/90" : "bg-card"
                 )}
                 onClick={handleScan}
-                disabled={scanLoading}
+                disabled={!scanActive}
               >
                 {scanLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanSearch className="h-4 w-4" />}
-                {scanLoading ? "Scanning..." : scanActive ? "Clear Scan" : "Scan"}
+                {scanActive ? "Clear Scan" : "Scan"}
               </Button>
+              </span>
             </TooltipTrigger>
-            <TooltipContent side="bottom" className="bg-popover text-popover-foreground border border-border z-[200]"><p className="text-xs">AI Driving for Dollars — scan visible area</p></TooltipContent>
+            <TooltipContent side="bottom" className="bg-popover text-popover-foreground border border-border z-[200]"><p className="text-xs">{scanActive ? "Clear scan results" : "Coming soon: area scan needs a real property data source"}</p></TooltipContent>
           </Tooltip>
         </TooltipProvider>
         {/* Draw Button */}
@@ -860,10 +866,10 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
                 <div className="bg-muted/50 rounded-lg p-2.5">
                   <div className="flex items-center gap-1.5 text-muted-foreground mb-1">
                     <Zap className="h-3.5 w-3.5" />
-                    <span className="text-xs whitespace-nowrap">AI Deal Density</span>
+                    <span className="text-xs whitespace-nowrap">Listings In Area</span>
                   </div>
                   <span className="text-sm font-semibold">
-                    {analysisResult.aiDealDensity}/mi²
+                    {analysisResult.aiDealDensity}
                   </span>
                 </div>
                 

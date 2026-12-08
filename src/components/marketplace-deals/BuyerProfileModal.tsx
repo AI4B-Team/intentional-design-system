@@ -62,31 +62,9 @@ interface BuyerProfileModalProps {
   onContact: (type: "call" | "sms" | "email") => void;
 }
 
-// Generate extended mock data for a buyer
+// Profile shows only stored buyer fields; anything missing renders as "—".
 function getExtendedBuyerData(buyer: BuyerProfile): BuyerProfile {
-  return {
-    ...buyer,
-    minPrice: buyer.maxPrice ? buyer.maxPrice * 0.4 : 100000,
-    avgCloseTime: Math.floor(Math.random() * 20) + 10,
-    fundingType: buyer.buyerType === "flipper" ? "Hard Money / Cash" : "Cash / Private Lending",
-    propertyTypes: buyer.buyerType === "flipper" 
-      ? ["Single Family", "Duplex"] 
-      : ["Single Family", "Multi-Family", "Apartment"],
-    bedsRange: "2-4",
-    bathsRange: "1-3",
-    sqftRange: "1,000 - 2,500",
-    lastActive: "2 hours ago",
-    memberSince: "March 2023",
-    responseRate: Math.floor(Math.random() * 20) + 80,
-    notes: buyer.isVerified 
-      ? "Reliable buyer with quick closings. Prefers off-market deals." 
-      : "New buyer, still building track record.",
-    recentDeals: [
-      { address: "1234 Oak Street, Tampa", price: 245000, date: "Jan 15, 2026" },
-      { address: "567 Palm Ave, Clearwater", price: 312000, date: "Dec 28, 2025" },
-      { address: "890 Pine Road, Brandon", price: 189000, date: "Nov 12, 2025" },
-    ],
-  };
+  return buyer;
 }
 
 export function BuyerProfileModal({ 
@@ -150,11 +128,11 @@ export function BuyerProfileModal({
             <p className="text-xs text-muted-foreground">Deals Closed</p>
           </div>
           <div className="bg-muted/50 rounded-lg p-3 text-center">
-            <div className="font-bold text-lg text-foreground">{extendedBuyer.avgCloseTime}d</div>
+            <div className="font-bold text-lg text-foreground">{extendedBuyer.avgCloseTime != null ? `${extendedBuyer.avgCloseTime}d` : "—"}</div>
             <p className="text-xs text-muted-foreground">Avg Close</p>
           </div>
           <div className="bg-muted/50 rounded-lg p-3 text-center">
-            <div className="font-bold text-lg text-foreground">{extendedBuyer.responseRate}%</div>
+            <div className="font-bold text-lg text-foreground">{extendedBuyer.responseRate != null ? `${extendedBuyer.responseRate}%` : "—"}</div>
             <p className="text-xs text-muted-foreground">Response Rate</p>
           </div>
         </div>
@@ -205,11 +183,11 @@ export function BuyerProfileModal({
             </div>
             <div className="flex items-center gap-2 text-sm">
               <Clock className="h-4 w-4 text-muted-foreground" />
-              <span>Last active: {extendedBuyer.lastActive}</span>
+              <span>Last active: {extendedBuyer.lastActive || "—"}</span>
             </div>
             <div className="flex items-center gap-2 text-sm">
               <Calendar className="h-4 w-4 text-muted-foreground" />
-              <span>Member since: {extendedBuyer.memberSince}</span>
+              <span>Member since: {extendedBuyer.memberSince || "—"}</span>
             </div>
           </div>
         </div>
@@ -226,7 +204,7 @@ export function BuyerProfileModal({
                 <div>
                   <p className="text-sm font-medium">Price Range</p>
                   <p className="text-xs text-muted-foreground">
-                    ${((extendedBuyer.minPrice || 0) / 1000).toFixed(0)}k - ${((extendedBuyer.maxPrice || 0) / 1000).toFixed(0)}k
+                    {extendedBuyer.minPrice != null ? `$${(extendedBuyer.minPrice / 1000).toFixed(0)}k` : "Any"} - {extendedBuyer.maxPrice != null ? `$${(extendedBuyer.maxPrice / 1000).toFixed(0)}k` : "Any"}
                   </p>
                 </div>
               </div>
@@ -244,7 +222,7 @@ export function BuyerProfileModal({
                 <div>
                   <p className="text-sm font-medium">Property Types</p>
                   <p className="text-xs text-muted-foreground">
-                    {extendedBuyer.propertyTypes?.join(", ")}
+                    {extendedBuyer.propertyTypes?.length ? extendedBuyer.propertyTypes.join(", ") : "Any"}
                   </p>
                 </div>
               </div>
@@ -255,10 +233,10 @@ export function BuyerProfileModal({
                 <div>
                   <p className="text-sm font-medium">Size Preferences</p>
                   <p className="text-xs text-muted-foreground">
-                    {extendedBuyer.bedsRange} beds • {extendedBuyer.bathsRange} baths
+                    {extendedBuyer.bedsRange || "—"} beds • {extendedBuyer.bathsRange || "—"} baths
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {extendedBuyer.sqftRange} sqft
+                    {extendedBuyer.sqftRange || "—"} sqft
                   </p>
                 </div>
               </div>
@@ -266,7 +244,7 @@ export function BuyerProfileModal({
                 <Wallet className="h-4 w-4 text-muted-foreground mt-0.5" />
                 <div>
                   <p className="text-sm font-medium">Funding Type</p>
-                  <p className="text-xs text-muted-foreground">{extendedBuyer.fundingType}</p>
+                  <p className="text-xs text-muted-foreground">{extendedBuyer.fundingType || "—"}</p>
                 </div>
               </div>
               <div className="flex items-start gap-2">
@@ -291,7 +269,7 @@ export function BuyerProfileModal({
             <h3 className="font-semibold text-sm">Notes</h3>
           </div>
           <p className="text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
-            {extendedBuyer.notes}
+            {extendedBuyer.notes || "No notes yet."}
           </p>
         </div>
 
@@ -301,6 +279,7 @@ export function BuyerProfileModal({
         <div className="space-y-3">
           <h3 className="font-semibold text-sm">Recent Deals</h3>
           <div className="space-y-2">
+            {!extendedBuyer.recentDeals?.length && <p className="text-sm text-muted-foreground">No recorded deals yet.</p>}
             {extendedBuyer.recentDeals?.map((deal, idx) => (
               <div 
                 key={idx} 

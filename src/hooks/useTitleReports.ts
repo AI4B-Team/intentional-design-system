@@ -62,7 +62,7 @@ export interface TitleReport {
   report_type: "preliminary" | "full" | "update";
   ordered_at: string | null;
   received_at: string | null;
-  status: "pending" | "processing" | "completed" | "failed";
+  status: "requested" | "received" | "pending" | "processing" | "completed" | "failed";
   provider: string;
   cost: number | null;
   report_url: string | null;
@@ -167,6 +167,8 @@ export function useCreateTitleReport() {
       report_type?: string;
       provider?: string;
       summary?: TitleReportSummary;
+      /** Order saved for the user to send to their title company; no results yet */
+      requested?: boolean;
     }) => {
       if (!user?.id) throw new Error("Not authenticated");
 
@@ -175,10 +177,10 @@ export function useCreateTitleReport() {
         user_id: user.id,
         report_type: data.report_type || "preliminary",
         provider: data.provider || "manual",
-        status: data.provider === "manual" ? "completed" : "pending",
+        status: data.requested ? "requested" : data.provider === "manual" ? "completed" : "pending",
         ordered_at: new Date().toISOString(),
         received_at: data.provider === "manual" ? new Date().toISOString() : null,
-        summary: JSON.parse(JSON.stringify(data.summary || createDefaultSummary())),
+        summary: data.requested ? null : JSON.parse(JSON.stringify(data.summary || createDefaultSummary())),
       };
 
       const { data: result, error } = await supabase
@@ -196,7 +198,7 @@ export function useCreateTitleReport() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["title-report", data.property_id] });
       queryClient.invalidateQueries({ queryKey: ["title-reports"] });
-      toast.success("Title report created");
+      toast.success(data.status === "requested" ? "Title order saved" : "Title report created");
     },
     onError: (error) => {
       console.error("Error creating title report:", error);

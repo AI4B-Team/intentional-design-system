@@ -62,42 +62,8 @@ export const WIZARD_STEPS = [
   { number: 6, title: "Send", icon: Check },
 ];
 
-export const MOCK_POF_DOCUMENTS = [
-  {
-    id: "pof-1",
-    fileName: "Lima_One_POF_500k.pdf",
-    amount: 500000,
-    lenderName: "Lima One Capital",
-    expirationDate: "2026-03-15",
-    isActive: true,
-  },
-  {
-    id: "pof-2",
-    fileName: "Personal_Bank_Statement.pdf",
-    amount: 250000,
-    lenderName: "Wells Fargo",
-    expirationDate: "2026-02-10",
-    isActive: true,
-  },
-];
-
-// Default filter values for useMockDeals
-export const MOCK_DEALS_OPTIONS = {
-  filters: {
-    address: "",
-    leadType: "all",
-    homeTypes: [] as string[],
-    priceMin: "",
-    priceMax: "",
-    bedsMin: "",
-    bathsMin: "",
-  },
-  sortBy: "newest",
-  page: 1,
-  perPage: 100,
-};
-
-export function formatCurrency(value: number): string {
+export function formatCurrency(value: number | null | undefined): string {
+  if (value == null || isNaN(value)) return "—";
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
@@ -171,6 +137,7 @@ export interface OfferWizardStepProps {
   reviewInsight: any;
   isOnMarket: boolean;
   navigate: (...args: any[]) => any;
+  /** Real seller/agent contact from the property record, or null */
   mockContact: any;
   setCurrentStep: (v: number) => void;
   isSubmitting: boolean;

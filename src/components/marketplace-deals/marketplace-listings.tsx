@@ -51,13 +51,12 @@ import {
   TrendingDown,
   Calendar,
 } from "lucide-react";
-import { MarketplaceDeal } from "@/hooks/useMockDeals";
+import { MarketplaceDeal } from "@/hooks/useMarketplaceDeals";
 import { cn } from "@/lib/utils";
 
 // Session storage key for view mode preference
 const VIEW_MODE_STORAGE_KEY = "marketplace-card-view-mode";
 
-import { calculateEstimatedRent } from "@/lib/rent-calculations";
 
 type CardViewMode = "flip" | "hold";
 
@@ -162,7 +161,8 @@ function DealRiskMeter({ arvPercent }: { arvPercent: number }) {
   );
 }
 
-function formatCurrency(amount: number): string {
+function formatCurrency(amount: number | null | undefined): string {
+  if (amount == null || isNaN(amount)) return "—";
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
@@ -218,22 +218,18 @@ function DealListItem({
   }, [globalCardViewMode]);
   
   // Build photos array from deal
-  const photos = deal.images?.length ? deal.images : [deal.imageUrl];
+  const photos = deal.images?.length ? deal.images : deal.imageUrl ? [deal.imageUrl] : [];
   
   // Calculate financial details
   const askingPrice = deal.price;
   const arvValue = deal.arv;
-  const estRepairs = Math.round(arvValue * 0.1);
-  const profitPotential = arvValue - askingPrice - estRepairs;
-  
-  // Estimated rent and PITI (consistent calculation)
-  const monthlyRent = calculateEstimatedRent(deal.sqft).monthlyRent;
-  const piti = Math.round(askingPrice * 0.007); // ~0.7% of asking price
-  const monthlyCashflow = monthlyRent - piti;
-  const annualRent = monthlyRent * 12;
-  const annualExpenses = piti * 12;
-  const annualNOI = annualRent - (annualExpenses * 0.4);
-  const capRate = askingPrice > 0 ? (annualNOI / askingPrice) * 100 : 0;
+  // Only real deal fields: repairs from the deal; no rent is invented for list cards.
+  const estRepairs = deal.repairEstimate;
+  const profitPotential = arvValue != null && askingPrice != null ? arvValue - askingPrice - (estRepairs || 0) : null;
+  const monthlyRent: number | null = null;
+  const piti: number | null = null;
+  const monthlyCashflow: number | null = null;
+  const capRate: number | null = null;
   
   // Get hours and days since listing
   const getTimeSinceListing = () => {
@@ -481,21 +477,21 @@ function DealListItem({
               <div className="flex items-center justify-center text-muted-foreground mb-1">
                 <Bed className="h-4 w-4" />
               </div>
-              <p className="font-semibold text-sm">{deal.beds}</p>
+              <p className="font-semibold text-sm">{deal.beds ?? "—"}</p>
               <p className="text-xs text-muted-foreground">Beds</p>
             </div>
             <div className="text-center">
               <div className="flex items-center justify-center text-muted-foreground mb-1">
                 <Bath className="h-4 w-4" />
               </div>
-              <p className="font-semibold text-sm">{deal.baths}</p>
+              <p className="font-semibold text-sm">{deal.baths ?? "—"}</p>
               <p className="text-xs text-muted-foreground">Baths</p>
             </div>
             <div className="text-center">
               <div className="flex items-center justify-center text-muted-foreground mb-1">
                 <Ruler className="h-4 w-4" />
               </div>
-              <p className="font-semibold text-sm">{deal.sqft.toLocaleString()}</p>
+              <p className="font-semibold text-sm">{deal.sqft != null ? deal.sqft.toLocaleString() : "—"}</p>
               <p className="text-xs text-muted-foreground">Sq Ft</p>
             </div>
             <div className="text-center">
@@ -520,8 +516,8 @@ function DealListItem({
               </div>
               <div className="text-right">
                 <span className="text-muted-foreground block">Profit</span>
-                <span className={cn("font-semibold", profitPotential >= 0 ? "text-success" : "text-destructive")}>
-                  {profitPotential >= 0 ? "+" : ""}{formatCurrency(profitPotential)}
+                <span className={cn("font-semibold", profitPotential == null ? "text-muted-foreground" : profitPotential >= 0 ? "text-success" : "text-destructive")}>
+                  {profitPotential != null && profitPotential >= 0 ? "+" : ""}{formatCurrency(profitPotential)}
                 </span>
               </div>
             </div>
@@ -537,42 +533,40 @@ function DealListItem({
               </div>
               <div>
                 <span className="text-muted-foreground block">Cash Flow</span>
-                <span className={cn("font-semibold", monthlyCashflow >= 0 ? "text-success" : "text-destructive")}>
-                  {monthlyCashflow >= 0 ? "+" : ""}{formatCurrency(monthlyCashflow)}/mo
+                <span className={cn("font-semibold", monthlyCashflow == null ? "text-muted-foreground" : monthlyCashflow >= 0 ? "text-success" : "text-destructive")}>
+                  {monthlyCashflow != null && monthlyCashflow >= 0 ? "+" : ""}{formatCurrency(monthlyCashflow)}/mo
                 </span>
               </div>
               <div className="text-right">
                 <span className="text-muted-foreground block">Cap Rate</span>
                 <span className={cn(
                   "font-semibold",
-                  capRate >= 8 ? "text-success" : capRate >= 5 ? "text-amber-600" : "text-muted-foreground"
+                  capRate != null && capRate >= 8 ? "text-success" : capRate != null && capRate >= 5 ? "text-amber-600" : "text-muted-foreground"
                 )}>
-                  {capRate.toFixed(1)}%
+                  {capRate != null ? `${capRate.toFixed(1)}%` : "—"}
                 </span>
               </div>
             </div>
           )}
 
           {/* ARV Progress Bar - Only show in Flip mode */}
-          {cardViewMode === "flip" && (
-            <DealRiskMeter arvPercent={deal.arvPercent} />
-          )}
+          {cardViewMode === "flip" && deal.arvPercent != null && <DealRiskMeter arvPercent={deal.arvPercent} />}
 
           {/* Bottom row: Summary */}
           <div className="flex items-center justify-end gap-3 mt-2">
             {cardViewMode === "flip" ? (
               <div className={cn(
                 "text-sm font-bold",
-                profitPotential >= 0 ? "text-success" : "text-destructive"
+                profitPotential == null ? "text-muted-foreground" : profitPotential >= 0 ? "text-success" : "text-destructive"
               )}>
-                {profitPotential >= 0 ? "+" : ""}{formatCurrency(profitPotential)} profit
+                {profitPotential != null && profitPotential >= 0 ? "+" : ""}{formatCurrency(profitPotential)} profit
               </div>
             ) : (
               <div className={cn(
                 "text-sm font-bold",
-                monthlyCashflow >= 0 ? "text-success" : "text-destructive"
+                monthlyCashflow == null ? "text-muted-foreground" : monthlyCashflow >= 0 ? "text-success" : "text-destructive"
               )}>
-                {monthlyCashflow >= 0 ? "+" : ""}{formatCurrency(monthlyCashflow)}/mo cash flow
+                {monthlyCashflow != null && monthlyCashflow >= 0 ? "+" : ""}{formatCurrency(monthlyCashflow)}/mo cash flow
               </div>
             )}
           </div>
@@ -612,25 +606,17 @@ function DealCard({
   }, [globalCardViewMode]);
   
   // Build photos array from deal
-  const photos = deal.images?.length ? deal.images : [deal.imageUrl];
+  const photos = deal.images?.length ? deal.images : deal.imageUrl ? [deal.imageUrl] : [];
   
   // Calculate financial details
   const askingPrice = deal.price;
   const arvValue = deal.arv;
-  const estRepairs = Math.round(arvValue * 0.1); // Estimate 10% of ARV for repairs
-  const profitPotential = arvValue - askingPrice - estRepairs;
-  
-  // Estimated rent and PITI (consistent calculation)
-  const monthlyRent = calculateEstimatedRent(deal.sqft).monthlyRent;
-  const piti = Math.round(askingPrice * 0.007); // ~0.7% of asking price
-  
-  // Calculate cashflow and cap rate
-  const annualRent = monthlyRent * 12;
-  const annualExpenses = piti * 12; // Using PITI as proxy for annual expenses
-  const monthlyCashflow = monthlyRent - piti;
-  const annualNOI = annualRent - (annualExpenses * 0.4); // Assume 40% expense ratio
-  const capRate = askingPrice > 0 ? (annualNOI / askingPrice) * 100 : 0;
-  
+  const estRepairs = deal.repairEstimate;
+  const profitPotential = arvValue != null && askingPrice != null ? arvValue - askingPrice - (estRepairs || 0) : null;
+  const monthlyRent: number | null = null;
+  const piti: number | null = null;
+  const monthlyCashflow: number | null = null;
+  const capRate: number | null = null;
   // Get hours and days since listing
   const getTimeSinceListing = () => {
     const createdDate = new Date(deal.createdAt);
@@ -843,7 +829,7 @@ function DealCard({
         {cardViewMode === "flip" ? (
           <>
             {/* Deal Risk Meter - Flip Mode */}
-            <DealRiskMeter arvPercent={deal.arvPercent} />
+            {deal.arvPercent != null && <DealRiskMeter arvPercent={deal.arvPercent} />}
 
             {/* Financial Breakdown - Flip Mode */}
             <div className="mt-4 space-y-2.5 border-t border-border pt-4">
@@ -870,14 +856,14 @@ function DealCard({
               </div>
               <div className="flex items-center justify-between border-t border-border pt-2.5">
                 <div className="flex items-center gap-2 text-sm">
-                  <CircleDollarSign className={cn("h-4 w-4", profitPotential >= 0 ? "text-success" : "text-destructive")} />
-                  <span className={cn("font-semibold", profitPotential >= 0 ? "text-success" : "text-destructive")}>Profit Potential:</span>
+                  <CircleDollarSign className={cn("h-4 w-4", profitPotential == null ? "text-muted-foreground" : profitPotential >= 0 ? "text-success" : "text-destructive")} />
+                  <span className={cn("font-semibold", profitPotential == null ? "text-muted-foreground" : profitPotential >= 0 ? "text-success" : "text-destructive")}>Profit Potential:</span>
                 </div>
                 <span className={cn(
                   "font-bold",
-                  profitPotential >= 0 ? "text-success" : "text-destructive"
+                  profitPotential == null ? "text-muted-foreground" : profitPotential >= 0 ? "text-success" : "text-destructive"
                 )}>
-                  {profitPotential >= 0 ? "+" : ""}{formatCurrency(profitPotential)}
+                  {profitPotential != null && profitPotential >= 0 ? "+" : ""}{formatCurrency(profitPotential)}
                 </span>
               </div>
             </div>
@@ -905,14 +891,14 @@ function DealCard({
               {/* Monthly Cash Flow - Emphasized */}
               <div className="flex items-center justify-between border-t border-border pt-2.5">
                 <div className="flex items-center gap-2 text-sm">
-                  <CircleDollarSign className={cn("h-4 w-4", monthlyCashflow >= 0 ? "text-success" : "text-destructive")} />
-                  <span className={cn("font-semibold", monthlyCashflow >= 0 ? "text-success" : "text-destructive")}>Monthly Cash Flow:</span>
+                  <CircleDollarSign className={cn("h-4 w-4", monthlyCashflow == null ? "text-muted-foreground" : monthlyCashflow >= 0 ? "text-success" : "text-destructive")} />
+                  <span className={cn("font-semibold", monthlyCashflow == null ? "text-muted-foreground" : monthlyCashflow >= 0 ? "text-success" : "text-destructive")}>Monthly Cash Flow:</span>
                 </div>
                 <span className={cn(
                   "font-bold text-base",
-                  monthlyCashflow >= 0 ? "text-success" : "text-destructive"
+                  monthlyCashflow == null ? "text-muted-foreground" : monthlyCashflow >= 0 ? "text-success" : "text-destructive"
                 )}>
-                  {monthlyCashflow >= 0 ? "+" : ""}{formatCurrency(monthlyCashflow)}/mo
+                  {monthlyCashflow != null && monthlyCashflow >= 0 ? "+" : ""}{formatCurrency(monthlyCashflow)}/mo
                 </span>
               </div>
 
@@ -924,9 +910,9 @@ function DealCard({
                 </div>
                 <span className={cn(
                   "font-semibold",
-                  capRate >= 8 ? "text-success" : capRate >= 5 ? "text-amber-600" : "text-muted-foreground"
+                  capRate != null && capRate >= 8 ? "text-success" : capRate != null && capRate >= 5 ? "text-amber-600" : "text-muted-foreground"
                 )}>
-                  {capRate.toFixed(1)}%
+                  {capRate != null ? `${capRate.toFixed(1)}%` : "—"}
                 </span>
               </div>
 
@@ -949,21 +935,21 @@ function DealCard({
               <div className="flex items-center justify-center text-muted-foreground mb-1">
                 <Bed className="h-4 w-4" />
               </div>
-              <p className="font-semibold text-sm">{deal.beds}</p>
+              <p className="font-semibold text-sm">{deal.beds ?? "—"}</p>
               <p className="text-xs text-muted-foreground">Beds</p>
             </div>
             <div className="text-center">
               <div className="flex items-center justify-center text-muted-foreground mb-1">
                 <Bath className="h-4 w-4" />
               </div>
-              <p className="font-semibold text-sm">{deal.baths}</p>
+              <p className="font-semibold text-sm">{deal.baths ?? "—"}</p>
               <p className="text-xs text-muted-foreground">Baths</p>
             </div>
             <div className="text-center">
               <div className="flex items-center justify-center text-muted-foreground mb-1">
                 <Ruler className="h-4 w-4" />
               </div>
-              <p className="font-semibold text-sm">{deal.sqft.toLocaleString()}</p>
+              <p className="font-semibold text-sm">{deal.sqft != null ? deal.sqft.toLocaleString() : "—"}</p>
               <p className="text-xs text-muted-foreground">Sq Ft</p>
             </div>
             <div className="text-center">
@@ -1172,7 +1158,7 @@ export function MarketplaceListings({
           <div className="flex flex-col items-center justify-center h-64 text-muted-foreground">
             <Home className="h-12 w-12 mb-3 opacity-50" />
             <p className="font-medium">No Deals Found</p>
-            <p className="text-sm">Try adjusting your filters</p>
+            <p className="text-sm">Deals you publish from Dispo appear here. Try adjusting your filters.</p>
           </div>
         ) : (
           <div className={cn(

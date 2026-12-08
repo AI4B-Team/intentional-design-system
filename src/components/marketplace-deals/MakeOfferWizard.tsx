@@ -50,7 +50,7 @@ import {
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import type { MarketplaceDeal } from "@/hooks/useMockDeals";
+import type { MarketplaceDeal } from "@/hooks/useMarketplaceDeals";
 
 interface MakeOfferWizardProps {
   open: boolean;
