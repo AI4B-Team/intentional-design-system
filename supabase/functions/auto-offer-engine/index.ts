@@ -1,4 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { requireUser } from '../_shared/auth.ts';
+import { authenticateCronRequest } from '../_shared/cron-auth.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -7,6 +9,15 @@ const corsHeaders = {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
+
+  // Scheduler runs every active buy box; a signed-in user only runs their own.
+  let scopedUserId: string | null = null;
+  const isCron = authenticateCronRequest(req.clone()) === null;
+  if (!isCron) {
+    const auth = await requireUser(req, corsHeaders);
+    if ("response" in auth) return auth.response;
+    scopedUserId = auth.user.id;
+  }
 
   try {
     const sb = createClient(
@@ -23,10 +34,12 @@ Deno.serve(async (req) => {
       }
     } catch { /* no body = run all */ }
 
-    const { data: buyBoxes, error: bbError } = await sb
+    let buyBoxQuery = sb
       .from('buy_boxes')
       .select('*, organizations(automation_mode)')
       .match(buyBoxFilter);
+    if (scopedUserId) buyBoxQuery = buyBoxQuery.eq('user_id', scopedUserId);
+    const { data: buyBoxes, error: bbError } = await buyBoxQuery;
 
     if (bbError) throw bbError;
 

@@ -1,5 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireUser } from "../_shared/auth.ts";
+import { requestedOrgId, resolveActiveMembership } from "../_shared/org.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -327,12 +329,20 @@ serve(async (req) => {
 
     // ── Mode 2: Manual trigger from UI ──────────────────────────────
     if (isUserCall) {
-      const { organization_id, county, state, signal_types } = body;
-      if (!organization_id) {
-        return new Response(JSON.stringify({ error: "organization_id required" }), {
-          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      const auth = await requireUser(req, corsHeaders);
+      if ("response" in auth) return auth.response;
+      const { county, state, signal_types } = body;
+      const requested = requestedOrgId(body);
+      const membership = requested
+        ? await resolveActiveMembership(supabase, auth.user.id, requested)
+        : null;
+      // Only queue scans for a workspace the caller actually belongs to.
+      if (!membership || membership.organization_id !== requested) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
+      const organization_id = requested;
 
       // Queue a scan job — GitHub Actions will pick this up on next run
       // or the user can trigger the GitHub Actions workflow_dispatch manually
