@@ -137,3 +137,23 @@ export function localDateTime(iso: string) {
   const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
+
+// Partial joined rows from dashboard readers can omit either relationship.
+interface AppointmentLinks {
+  title?: string | null;
+  appointment_type?: string | null;
+  property_id?: string | null;
+  contact_id?: string | null;
+  properties?: { address: string } | null;
+  deal_sources?: { name: string } | null;
+}
+export function appointmentSubject(a: AppointmentLinks) {
+  return a.properties?.address || a.deal_sources?.name || a.title || label(a.appointment_type);
+}
+export function appointmentHref(a: AppointmentLinks) {
+  return a.property_id ? `/properties/${a.property_id}` : a.contact_id ? `/contacts/${a.contact_id}` : "/appointments";
+}
+export function unrepresentedAppointments<T extends { id: string }>(rows: T[], sourceRefs: Iterable<string>) {
+  const refs = new Set(sourceRefs);
+  return rows.filter(a => !refs.has(a.id));
+}

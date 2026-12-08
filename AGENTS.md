@@ -21,3 +21,4 @@
 - File deletion removes the storage object before the row so no row points at a missing file.
 - Appointments, Calendar, and linked records share useAppointments queries and validated saves; workspace membership and same-workspace link checks are enforced in the database to prevent cross-workspace scheduling.
 - Appointment reminders use an atomic assigned-user notification operation and record actual delivery; external channels stay disabled until a working sender is configured.
+- Integration appointment writes share a property-based workspace fallback for legacy connections; Calendar retains canonical source references to suppress duplicate appointments, and readers use nullable property/contact links.

@@ -1,3 +1,4 @@
+import { appointmentSubject, appointmentHref } from "@/components/appointments/appointment-helpers";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -90,7 +91,7 @@ export function useDailyReport() {
           userId,
         ),
         scopeToWorkspace(
-          supabase.from("appointments").select("id, property_id, scheduled_time, status, outcome, notes"),
+          supabase.from("appointments").select("id, property_id, contact_id, title, appointment_type, deal_sources(name), properties(address), scheduled_time, status, outcome, notes"),
           organizationId,
           userId,
           "created_by",
@@ -143,15 +144,14 @@ export function useDailyReport() {
         return apptDate >= todayStart && apptDate <= todayEnd;
       });
       todaysAppointments.forEach((a) => {
-        const prop = properties.find((p) => p.id === a.property_id);
         priorities.push({
           id: `appt-${a.id}`,
           type: "appointment",
-          title: prop?.address || "Unknown Property",
+          title: appointmentSubject(a),
           description: `Scheduled for ${format(new Date(a.scheduled_time), "h:mm a")}`,
           urgency: "high",
           action: "Prepare for appointment",
-          link: prop ? `/properties/${prop.id}` : undefined,
+          link: appointmentHref(a),
         });
       });
 
@@ -262,11 +262,10 @@ export function useDailyReport() {
         (a) => a.status === "no_show" || a.outcome === "no_show"
       );
       noShows.slice(0, 3).forEach((a) => {
-        const prop = properties.find((p) => p.id === a.property_id);
         needsAttention.push({
           id: `noshow-${a.id}`,
           type: "no_show",
-          address: prop?.address || "Unknown",
+          address: appointmentSubject(a),
           issue: "Appointment was a no-show",
           daysSince: differenceInDays(today, new Date(a.scheduled_time)),
           action: "Reschedule or follow up",

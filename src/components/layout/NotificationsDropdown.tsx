@@ -1,3 +1,4 @@
+import { appointmentSubject, appointmentHref } from "@/components/appointments/appointment-helpers";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
@@ -122,7 +123,7 @@ function useRealNotifications() {
             appointment_type,
             status,
             property_id,
-            properties!inner(address)
+            title, contact_id, deal_sources(name), properties(address)
           `))
           .gte("scheduled_time", new Date().toISOString())
           .order("scheduled_time", { ascending: true })
@@ -151,7 +152,7 @@ function useRealNotifications() {
             scheduled_time,
             appointment_type,
             property_id,
-            properties!inner(address)
+            title, contact_id, deal_sources(name), properties(address)
           `))
           .gte("scheduled_time", now.toISOString())
           .lte("scheduled_time", new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString())
@@ -189,7 +190,7 @@ function useRealNotifications() {
 
       // Process upcoming appointments as tasks
       appointmentsResult.data?.forEach((apt) => {
-        const property = apt.properties as unknown as { address: string };
+        const subject = appointmentSubject(apt);
         const scheduledTime = new Date(apt.scheduled_time);
         const hoursUntil = (scheduledTime.getTime() - now.getTime()) / (1000 * 60 * 60);
         
@@ -197,14 +198,14 @@ function useRealNotifications() {
           id: `apt-${apt.id}`,
           type: "appointment",
           title: hoursUntil <= 1 ? "Appointment Soon!" : "Upcoming Appointment",
-          message: `${apt.appointment_type || "Appointment"} at ${property.address} - ${format(scheduledTime, "h:mm a")}`,
+          message: `${apt.appointment_type || "Appointment"} at ${subject} - ${format(scheduledTime, "h:mm a")}`,
           timestamp: new Date(apt.scheduled_time),
           read: hoursUntil > 2,
           priority: hoursUntil <= 1 ? "high" : "medium",
           category: "tasks",
-          actionUrl: `/properties/${apt.property_id}`,
+          actionUrl: appointmentHref(apt),
           actionLabel: "View Details",
-          metadata: { propertyAddress: property.address },
+          metadata: { propertyAddress: apt.properties?.address, contactName: apt.deal_sources?.name },
         });
       });
 

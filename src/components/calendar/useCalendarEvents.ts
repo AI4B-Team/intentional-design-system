@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useAppointments } from "@/hooks/useAppointments";
-import { appointmentTitle } from "@/components/appointments/appointment-helpers";
+import { appointmentTitle, unrepresentedAppointments } from "@/components/appointments/appointment-helpers";
 import { useQuery } from "@tanstack/react-query";
 import { format, parseISO, isSameDay, differenceInDays, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addMonths, subMonths } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
@@ -64,7 +64,7 @@ export function useCalendarEvents(currentDate: Date) {
           propertyId: action.property_id || undefined,
           propertyAddress: action.property_address || undefined,
           contactName: action.contact_name || undefined,
-          meta: action.meta || {},
+          meta: { ...(action.meta || {}), source_ref: action.source_ref },
           isOverdue,
           urgency: action.priority as CalendarEvent["urgency"],
         });
@@ -140,7 +140,8 @@ export function useCalendarEvents(currentDate: Date) {
     refetchInterval: 5 * 60 * 1000, // 5 min — keeps backend load low
   });
   const data = useMemo(() => {
-    const linked = (appointments.data || []).filter(a => a.status !== "cancelled" && new Date(a.scheduled_time) >= rangeStart && new Date(a.scheduled_time) <= rangeEnd).map((a): CalendarEvent => ({
+    const sourceRefs = (query.data || []).flatMap(e => typeof e.meta?.source_ref === "string" ? [e.meta.source_ref] : []);
+    const linked = unrepresentedAppointments(appointments.data || [], sourceRefs).filter(a => a.status !== "cancelled" && new Date(a.scheduled_time) >= rangeStart && new Date(a.scheduled_time) <= rangeEnd).map((a): CalendarEvent => ({
       id: a.id, title: appointmentTitle(a), date: parseISO(a.scheduled_time), time: format(parseISO(a.scheduled_time), "h:mm a"), type: "appointment", status: a.status || "scheduled", propertyId: a.property_id || undefined, propertyAddress: a.properties?.address, contactName: a.deal_sources?.name, meta: { notes: a.notes, outcome: a.outcome, appointment: true }, urgency: "low",
     }));
     return [...(query.data || []), ...linked].sort((a,b) => a.date.getTime() - b.date.getTime());

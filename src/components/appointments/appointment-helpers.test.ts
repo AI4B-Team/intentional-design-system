@@ -5,6 +5,9 @@ import {
   filterAppointments,
   reminderDue,
   localDateTime,
+  appointmentSubject,
+  appointmentHref,
+  unrepresentedAppointments,
   type Appointment,
 } from "./appointment-helpers";
 const now = new Date("2026-12-08T12:00:00Z");
@@ -31,6 +34,25 @@ const row = (overrides: Partial<Appointment> = {}): Appointment => ({
   ...overrides,
 });
 describe("Appointment Data Rules", () => {
+  it("keeps contact-only appointments visible with their contact name and link", () => {
+    const a = row({ contact_id: "contact-1", deal_sources: { id: "contact-1", name: "Jane Seller", phone: null } });
+    expect(appointmentSubject(a)).toBe("Jane Seller");
+    expect(appointmentHref(a)).toBe("/contacts/contact-1");
+  });
+  it("falls back to appointment title and page when no property/contact is linked", () => {
+    expect(appointmentSubject(row())).toBe("Seller Meeting");
+    expect(appointmentHref(row())).toBe("/appointments");
+    expect(appointmentSubject(row({ title: null }))).toBe("Meeting");
+  });
+  it("prefers a linked property's address and route", () => {
+    const a = row({ property_id: "property-1", properties: { id: "property-1", address: "123 Main St", city: null, ghl_contact_id: null } });
+    expect(appointmentSubject(a)).toBe("123 Main St");
+    expect(appointmentHref(a)).toBe("/properties/property-1");
+  });
+  it("skips appointments already represented by a unified action source_ref", () => {
+    expect(unrepresentedAppointments([row({ id: "linked" }), row({ id: "standalone" })], ["linked"] ).map(a => a.id)).toEqual(["standalone"]);
+    expect(unrepresentedAppointments([row({ id: "linked" })], [])).toHaveLength(1);
+  });
   it("accepts all four real statuses and contact-only appointments", () => {
     for (const status of ["scheduled", "completed", "cancelled", "no_show"])
       expect(

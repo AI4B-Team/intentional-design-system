@@ -1,6 +1,7 @@
 # Roadmap
 
 ## Appointments Draft
+- [x] Apply appointment audit: webhook workspace fallback/errors, remove dead hooks/modals, Calendar deduplication, nullable readers; 70 tests passed, lint zero errors, automatic preview compilation passed, signed-in standalone appointment readback verified
 - [x] Preserve appointment rows; enforce active workspace membership and same-workspace links
 - [x] Shared appointment query/mutations, real page controls, Calendar and record integration
 - [x] Verify reminder delivery configuration; implement honest in-app reminders (external sender configuration unavailable)

@@ -232,7 +232,7 @@ export function TodaysTasks() {
                 key={task.id}
                 task={task}
                 onToggle={() => toggleTaskComplete(task.id)}
-                onClick={() => navigate(`/properties/${task.propertyId}`)}
+                onClick={() => navigate(task.actionUrl || (task.propertyId ? `/properties/${task.propertyId}` : "/appointments"))}
                 index={index}
               />
             ))}

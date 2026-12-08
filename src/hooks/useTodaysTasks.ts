@@ -1,3 +1,4 @@
+import { appointmentSubject, appointmentHref } from "@/components/appointments/appointment-helpers";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -10,7 +11,8 @@ export interface TodayTask {
   type: "appointment" | "followup";
   title: string;
   time: string | null;
-  propertyId: string;
+  propertyId: string | null;
+  actionUrl?: string;
   propertyAddress: string;
   completed: boolean;
 }
@@ -22,6 +24,7 @@ export function useTodaysTasks() {
   return useQuery({
     queryKey: ["todays-tasks", organizationId, user?.id],
     queryFn: async (): Promise<TodayTask[]> => {
+      if (!user) throw new Error("Not authenticated");
       const now = new Date();
       const dayStart = startOfDay(now);
       const dayEnd = endOfDay(now);
@@ -34,10 +37,10 @@ export function useTodaysTasks() {
           appointment_type,
           status,
           property_id,
-          properties!inner(address)
+          title, contact_id, deal_sources(name), properties(address)
         `),
         organizationId,
-        user!.id,
+        user.id,
         "created_by",
       )
         .gte("scheduled_time", dayStart.toISOString())
@@ -53,7 +56,7 @@ export function useTodaysTasks() {
       const { data: followups, error: followupsError } = await scopeToWorkspace(
         supabase.from("properties").select("id, address, updated_at"),
         organizationId,
-        user!.id,
+        user.id,
       )
         .eq("status", "contacted")
         .lt("updated_at", threeDaysAgo.toISOString())
@@ -65,14 +68,15 @@ export function useTodaysTasks() {
 
       // Add appointments
       appointments?.forEach((apt) => {
-        const property = apt.properties as unknown as { address: string };
+        const subject = appointmentSubject(apt);
         tasks.push({
           id: apt.id,
           type: "appointment",
-          title: `${apt.appointment_type || "Appointment"} - ${property.address}`,
+          title: `${apt.appointment_type || "Appointment"} - ${subject}`,
           time: apt.scheduled_time ? format(new Date(apt.scheduled_time), "h:mm a") : null,
           propertyId: apt.property_id,
-          propertyAddress: property.address,
+          propertyAddress: subject,
+          actionUrl: appointmentHref(apt),
           completed: apt.status === "completed",
         });
       });
