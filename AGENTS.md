@@ -33,3 +33,6 @@
 - Offer wizard presets are offer_templates rows with terms.wizard_config, replacing browser storage so templates persist per workspace.
 - Negotiation "best time to call" derives only from the property's answered calls (min 3), otherwise shows "Not enough data yet".
 - Marketplace area Deep Scan stays behind SCAN_ENABLED=false (generated sample properties) until a real property data source exists.
+
+- GHL connections are organization-scoped safe metadata; tokens are service-only and connection writes use authenticated owner/admin edge actions, preventing browser credential exposure.
+- GHL pushes claim bounded org-scoped queue batches and reserve shared per-location request slots; enqueue-only lead triggers must preserve inserts on failure, and auto-push stays disabled until a secure managed scheduler is provisioned.

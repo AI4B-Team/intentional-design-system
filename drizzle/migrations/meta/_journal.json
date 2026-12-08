@@ -134,6 +134,27 @@
       "when": 1796733821382,
       "tag": "0018_tighten_buy_boxes_write_check",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796734297832,
+      "tag": "0019_secure_ghl_v2_connections_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796734358762,
+      "tag": "0020_ghl_atomic_connection_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796734825150,
+      "tag": "0021_ghl_queue_lead_pending_status",
+      "breakpoints": true
     }
   ]
 }

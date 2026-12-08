@@ -1,3 +1,4 @@
+import { GHLSyncCard } from "@/components/properties/property-detail/ghl-sync-card";
 import { LinkedAppointments } from "@/components/appointments/LinkedAppointments";
 import React, { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -249,6 +250,8 @@ export default function DealSourceDetail() {
             </DropdownMenu>
           </div>
         </div>
+
+        <GHLSyncCard propertyId={source.id} recordType="deal_source" />
 
         {/* Stats Row */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

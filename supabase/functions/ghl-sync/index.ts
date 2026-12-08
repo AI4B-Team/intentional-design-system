@@ -1,572 +1,518 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { requestedOrgId, resolveActiveMembership } from "../_shared/org.ts";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
-
-interface GHLConnection {
-  api_key: string;
-  location_id: string;
-  field_mappings: Record<string, string>;
-  stage_mappings: Record<string, string>;
-}
-
-interface Property {
-  id: string;
-  address: string;
-  city?: string;
-  state?: string;
-  zip?: string;
-  owner_name?: string;
-  owner_phone?: string;
-  owner_email?: string;
-  motivation_score?: number;
-  status?: string;
-  source?: string;
-  arv?: number;
-  ghl_contact_id?: string;
-}
-
-interface Appointment {
-  id: string;
-  property_id: string;
-  scheduled_time: string;
-  appointment_type?: string;
-  notes?: string;
-  duration_minutes?: number;
-}
-
-// GHL API Base URL
-const GHL_API_BASE = "https://rest.gohighlevel.com/v1";
-
-// Helper to make GHL API requests
-async function ghlRequest(
-  apiKey: string,
-  endpoint: string,
-  method: string = "GET",
-  body?: Record<string, unknown>
-): Promise<Response> {
-  const response = await fetch(`${GHL_API_BASE}${endpoint}`, {
-    method,
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
+import { corsHeaders } from "npm:@supabase/supabase-js@2.120.0/cors";
+import { z } from "npm:zod@3";
+import { authenticateCronRequest } from "../_shared/cron-auth.ts";
+import { MAX_BODY_BYTES, LEAD_FIELDS, canManage } from "./core.ts";
+import { GHLFailure, provider } from "./provider.ts";
+import { queueService } from "./queue.ts";
+const id = z.string().uuid();
+const externalId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[\w-]+$/);
+const schema = z
+  .object({
+    action: z.enum([
+      "connect",
+      "disconnect",
+      "test_connection",
+      "update_settings",
+      "list_pipelines",
+      "list_custom_fields",
+      "sync_property",
+      "sync_contact",
+      "bulk_sync",
+      "retry",
+      "retry_all_failed",
+      "drain_queue",
+      "batch_status",
+      "sync_appointment",
+      "trigger_workflow",
+    ]),
+    organization_id: id.optional(),
+    token: z.string().trim().min(10).max(4096).optional(),
+    location_id: externalId.optional(),
+    property_id: id.optional(),
+    record_id: id.optional(),
+    record_type: z.enum(["property", "deal_source"]).default("property"),
+    properties: z.array(id).min(1).max(500).optional(),
+    appointment_id: id.optional(),
+    workflow_id: externalId.optional(),
+    batch_id: id.optional(),
+    field_mappings: z.record(z.string().max(120)).optional(),
+    settings: z
+      .object({
+        auto_push: z.boolean().optional(),
+        create_opportunity: z.boolean().optional(),
+        pipeline_id: externalId.or(z.literal("")).optional(),
+        pipeline_stage_id: externalId.or(z.literal("")).optional(),
+        calendar_id: externalId.or(z.literal("")).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+const metadata =
+  "id,organization_id,user_id,location_id,account_name,is_active,has_token,token_last4,settings,field_mappings,last_sync_at,updated_at,ghl_calendar_id";
+const reply = (data: unknown, status = 200, retry = 0) =>
+  new Response(JSON.stringify(data), {
+    status,
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      ...corsHeaders,
       "Content-Type": "application/json",
+      ...(retry ? { "Retry-After": String(retry) } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
   });
-  return response;
+function requireValue<T>(value: T | undefined, message: string): T {
+  if (value === undefined) throw new GHLFailure(message, 400);
+  return value;
+}
+async function check(result: any) {
+  if (result.error) throw new GHLFailure("GHL data operation failed", 503);
+  return result.data;
+}
+function table(type: string) {
+  return type === "property" ? "properties" : "deal_sources";
 }
 
-// Create a contact in GHL
-async function createGHLContact(
-  connection: GHLConnection,
-  property: Property
-): Promise<{ ghl_id: string }> {
-  const contactData: Record<string, unknown> = {
-    locationId: connection.location_id,
-    name: property.owner_name || "Unknown Owner",
-    phone: property.owner_phone,
-    email: property.owner_email,
-    address1: property.address,
-    city: property.city,
-    state: property.state,
-    postalCode: property.zip,
-    tags: [property.status || "new", property.source || "dealflow"].filter(Boolean),
-    customField: {
-      property_address: property.address,
-      motivation_score: property.motivation_score?.toString() || "0",
-      arv: property.arv?.toString() || "",
-      dealflow_id: property.id,
-    },
-  };
-
-  const response = await ghlRequest(
-    connection.api_key,
-    "/contacts/",
-    "POST",
-    contactData
-  );
-
-  if (!response.ok) {
-    const error = await response.text();
-    console.error("GHL create contact failed:", response.status, error);
-    throw new Error("Failed to create GHL contact");
-  }
-
-  const result = await response.json();
-  return { ghl_id: result.contact?.id || result.id };
-}
-
-// Update an existing contact in GHL
-async function updateGHLContact(
-  connection: GHLConnection,
-  property: Property,
-  ghl_id: string
-): Promise<void> {
-  const contactData: Record<string, unknown> = {
-    name: property.owner_name,
-    phone: property.owner_phone,
-    email: property.owner_email,
-    address1: property.address,
-    city: property.city,
-    state: property.state,
-    postalCode: property.zip,
-    tags: [property.status || "new", property.source || "dealflow"].filter(Boolean),
-    customField: {
-      property_address: property.address,
-      motivation_score: property.motivation_score?.toString() || "0",
-      arv: property.arv?.toString() || "",
-    },
-  };
-
-  const response = await ghlRequest(
-    connection.api_key,
-    `/contacts/${ghl_id}`,
-    "PUT",
-    contactData
-  );
-
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to update GHL contact: ${error}`);
-  }
-}
-
-// Sync to GHL pipeline stage
-async function syncToGHLPipeline(
-  connection: GHLConnection,
-  property: Property,
-  ghl_id: string
-): Promise<void> {
-  const dealflowStage = property.status || "new";
-  const ghlStage = connection.stage_mappings[dealflowStage] || "new_lead";
-
-  // GHL uses opportunities for pipeline stages
-  const opportunityData = {
-    locationId: connection.location_id,
-    contactId: ghl_id,
-    name: `Deal: ${property.address}`,
-    status: ghlStage,
-    monetaryValue: property.arv || 0,
-  };
-
-  // First try to find existing opportunity
-  const searchResponse = await ghlRequest(
-    connection.api_key,
-    `/contacts/${ghl_id}/opportunities`
-  );
-
-  if (searchResponse.ok) {
-    const opportunities = await searchResponse.json();
-    if (opportunities.opportunities?.length > 0) {
-      // Update existing
-      const oppId = opportunities.opportunities[0].id;
-      await ghlRequest(
-        connection.api_key,
-        `/opportunities/${oppId}`,
-        "PUT",
-        { status: ghlStage, monetaryValue: property.arv || 0 }
-      );
-      return;
-    }
-  }
-
-  // Create new opportunity
-  await ghlRequest(connection.api_key, "/opportunities/", "POST", opportunityData);
-}
-
-// Create appointment in GHL
-async function createGHLAppointment(
-  connection: GHLConnection,
-  appointment: Appointment,
-  ghl_contact_id: string
-): Promise<{ ghl_appointment_id: string }> {
-  const startTime = new Date(appointment.scheduled_time);
-  const endTime = new Date(
-    startTime.getTime() + (appointment.duration_minutes || 30) * 60000
-  );
-
-  const appointmentData = {
-    locationId: connection.location_id,
-    contactId: ghl_contact_id,
-    title: appointment.appointment_type || "Property Appointment",
-    startTime: startTime.toISOString(),
-    endTime: endTime.toISOString(),
-    notes: appointment.notes,
-  };
-
-  const response = await ghlRequest(
-    connection.api_key,
-    "/appointments/",
-    "POST",
-    appointmentData
-  );
-
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create GHL appointment: ${error}`);
-  }
-
-  const result = await response.json();
-  return { ghl_appointment_id: result.appointment?.id || result.id };
-}
-
-// Trigger a GHL workflow
-async function triggerGHLWorkflow(
-  connection: GHLConnection,
-  workflow_id: string,
-  contact_id: string
-): Promise<void> {
-  const response = await ghlRequest(
-    connection.api_key,
-    `/contacts/${contact_id}/workflow/${workflow_id}`,
-    "POST"
-  );
-
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to trigger GHL workflow: ${error}`);
-  }
-}
-
-// Main handler
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
-  }
-
+  if (req.method === "OPTIONS")
+    return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405);
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
-
-    // Get auth header
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Verify user
-    const token = authHeader.replace("Bearer ", "");
-    const { data: userData, error: userError } = await supabase.auth.getUser(token);
-    if (userError || !userData.user) {
-      return new Response(JSON.stringify({ error: "Invalid token" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const userId = userData.user.id;
-
-    // Get request body
-    const body = await req.json();
-    const { action, property_id, appointment_id, workflow_id, properties } = body;
-
-    // Resolve the workspace the caller is acting in so teammates' records are
-    // reachable (and new rows are stamped with it), instead of only own records.
-    const membership = await resolveActiveMembership(
-      supabase,
-      userId,
-      requestedOrgId(body),
-      "organization_id",
-    );
-    const orgId = (membership?.organization_id as string | undefined) ?? null;
-
-    /** Restricts a properties query to the active workspace (legacy rows: own). */
-    // deno-lint-ignore no-explicit-any
-    const scopeProperties = (query: any) =>
-      orgId
-        ? query.or(`organization_id.eq.${orgId},and(organization_id.is.null,user_id.eq.${userId})`)
-        : query.eq("user_id", userId);
-
-    // Get GHL connection
-    const { data: connection, error: connError } = await supabase
-      .from("ghl_connections")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("is_active", true)
-      .single();
-
-    if (connError || !connection) {
-      return new Response(
-        JSON.stringify({ error: "No active GHL connection" }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
+    if (Number(req.headers.get("Content-Length") || 0) > MAX_BODY_BYTES)
+      return reply({ error: "Request too large" }, 413);
+    // Read a bounded stream, not an unbounded req.json().
+    const reader = req.body?.getReader();
+    let bytes = 0;
+    const parts: Uint8Array[] = [];
+    if (reader) {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        bytes += chunk.value.length;
+        if (bytes > MAX_BODY_BYTES) {
+          await reader.cancel();
+          return reply({ error: "Request too large" }, 413);
         }
+        parts.push(chunk.value);
+      }
+    }
+    const joined = new Uint8Array(bytes);
+    let offset = 0;
+    for (const part of parts) {
+      joined.set(part, offset);
+      offset += part.length;
+    }
+    let input: unknown;
+    try {
+      input = JSON.parse(new TextDecoder().decode(joined));
+    } catch {
+      return reply({ error: "Invalid JSON" }, 400);
+    }
+    const parsed = schema.safeParse(input);
+    if (!parsed.success)
+      return reply({ error: "Invalid GHL request parameters" }, 400);
+    const body = parsed.data;
+    const url = Deno.env.get("SUPABASE_URL");
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !key)
+      return reply({ error: "Server configuration unavailable" }, 503);
+    const admin = createClient(url, key);
+    const cron = body.action === "drain_queue" && !body.organization_id;
+    let userId = "";
+    const orgId = body.organization_id || "";
+    let role = "";
+    if (cron) {
+      const denial = authenticateCronRequest(req);
+      if (denial)
+        return reply({ error: "Unauthorized scheduler" }, denial.status);
+    } else {
+      if (!orgId) return reply({ error: "Choose a workspace" }, 400);
+      const bearer = req.headers.get("Authorization");
+      if (!bearer?.startsWith("Bearer "))
+        return reply({ error: "Unauthorized" }, 401);
+      const { data, error } = await admin.auth.getClaims(bearer.slice(7));
+      if (error || !data?.claims?.sub)
+        return reply({ error: "Unauthorized" }, 401);
+      userId = data.claims.sub;
+      const membership = await check(
+        await admin
+          .from("organization_members")
+          .select("role")
+          .eq("organization_id", orgId)
+          .eq("user_id", userId)
+          .eq("status", "active")
+          .maybeSingle(),
+      );
+      if (!membership) return reply({ error: "Workspace access denied" }, 403);
+      role = membership.role;
+      if (
+        ["connect", "disconnect", "update_settings"].includes(body.action) &&
+        !canManage(role)
+      )
+        return reply(
+          {
+            error:
+              "Only workspace owners and admins can change GHL connections",
+          },
+          403,
+        );
+    }
+    async function connectionFor(org: string) {
+      return await check(
+        await admin
+          .from("ghl_connections")
+          .select(metadata)
+          .eq("organization_id", org)
+          .order("is_active", { ascending: false })
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
       );
     }
-
-    const ghlConnection: GHLConnection = {
-      api_key: connection.api_key,
-      location_id: connection.location_id,
-      field_mappings: connection.field_mappings || {},
-      stage_mappings: connection.stage_mappings || {},
-    };
-
-    let result: Record<string, unknown> = {};
-
-    // Log helper
-    async function logSync(
-      syncType: string,
-      direction: string,
-      recordType: string,
-      recordId: string | null,
-      ghlId: string | null,
-      status: string,
-      errorMessage?: string
-    ) {
-      await supabase.from("ghl_sync_log").insert({
-        user_id: userId,
-        organization_id: orgId,
-        sync_type: syncType,
-        direction,
-        record_type: recordType,
-        record_id: recordId,
-        ghl_id: ghlId,
-        status,
-        error_message: errorMessage,
+    async function clientFor(connection: any) {
+      if (
+        !connection?.is_active ||
+        !connection.has_token ||
+        !connection.location_id
+      )
+        throw new GHLFailure(
+          "Connect GHL in Settings before pushing leads",
+          409,
+        );
+      const secret = await check(
+        await admin
+          .from("ghl_connection_secrets")
+          .select("private_token")
+          .eq("organization_id", connection.organization_id)
+          .maybeSingle(),
+      );
+      if (!secret?.private_token)
+        throw new GHLFailure("Replace the GHL token in Settings", 409);
+      return provider(admin, secret.private_token, connection.location_id);
+    }
+    const { enqueue, drain } = queueService(
+      admin,
+      orgId,
+      userId,
+      connectionFor,
+      clientFor,
+    );
+    if (body.action === "drain_queue")
+      return reply({
+        success: true,
+        ...(await drain(cron ? undefined : orgId)),
+      });
+    if (body.action === "connect") {
+      const token = requireValue(
+        body.token,
+        "Private Integration token required",
+      );
+      const location = requireValue(body.location_id, "Location ID required");
+      const result = await provider(
+        admin,
+        token,
+        location,
+      )(`/locations/${encodeURIComponent(location)}`);
+      if (!result.location?.id || result.location.id !== location)
+        throw new GHLFailure("GHL location could not be verified");
+      await check(
+        await admin.rpc("ghl_save_connection", {
+          p_org: orgId,
+          p_user: userId,
+          p_token: token,
+          p_location: location,
+          p_name: String(result.location.name || location).slice(0, 255),
+        }),
+      );
+      return reply({ success: true, connection: await connectionFor(orgId) });
+    }
+    if (body.action === "disconnect") {
+      await check(await admin.rpc("ghl_disconnect", { p_org: orgId }));
+      return reply({ success: true });
+    }
+    const connection = await connectionFor(orgId);
+    const request = await clientFor(connection);
+    if (body.action === "test_connection") {
+      const result = await request(
+        `/locations/${encodeURIComponent(connection.location_id)}`,
+      );
+      return reply({
+        success: true,
+        message: "GHL connection verified",
+        account_name: result.location?.name,
       });
     }
-
-    switch (action) {
-      case "sync_property": {
-        // Get property
-        const { data: property, error: propError } = await scopeProperties(
-          supabase.from("properties").select("*").eq("id", property_id),
-        ).maybeSingle();
-
-        if (propError || !property) {
-          return new Response(JSON.stringify({ error: "Property not found" }), {
-            status: 404,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-
-        try {
-          let ghlId = property.ghl_contact_id;
-
-          if (ghlId) {
-            // Update existing
-            await updateGHLContact(ghlConnection, property, ghlId);
-          } else {
-            // Create new
-            const createResult = await createGHLContact(ghlConnection, property);
-            ghlId = createResult.ghl_id;
-          }
-
-          // Update pipeline
-          if (connection.sync_pipeline_enabled) {
-            await syncToGHLPipeline(ghlConnection, property, ghlId);
-          }
-
-          // Update property with GHL ID
-          await supabase
-            .from("properties")
-            .update({
-              ghl_contact_id: ghlId,
-              ghl_last_sync: new Date().toISOString(),
-            })
-            .eq("id", property_id);
-
-          await logSync("contact", "to_ghl", "property", property_id, ghlId, "success");
-          result = { success: true, ghl_id: ghlId };
-        } catch (error) {
-          await logSync(
-            "contact",
-            "to_ghl",
-            "property",
-            property_id,
-            null,
-            "failed",
-            error instanceof Error ? error.message : String(error)
-          );
-          throw error;
-        }
-        break;
-      }
-
-      case "sync_appointment": {
-        // Get appointment with property
-        const { data: appointment, error: apptError } = await supabase
-          .from("appointments")
-          .select("*, properties(id, ghl_contact_id, user_id, organization_id)")
-          .eq("id", appointment_id)
-          .single();
-
-        if (apptError || !appointment) {
-          return new Response(JSON.stringify({ error: "Appointment not found" }), {
-            status: 404,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-
-        const property = appointment.properties;
-        if (!property) {
-          return new Response(JSON.stringify({ error: "GHL appointment sync requires a linked property" }), {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-        const propertyInWorkspace = orgId
-          ? property.organization_id === orgId ||
-            (property.organization_id === null && property.user_id === userId)
-          : property.user_id === userId;
-        if (!propertyInWorkspace) {
-          return new Response(JSON.stringify({ error: "Unauthorized" }), {
-            status: 403,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-
-        if (!property.ghl_contact_id) {
-          return new Response(
-            JSON.stringify({ error: "Property not synced to GHL yet" }),
-            {
-              status: 400,
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            }
-          );
-        }
-
-        try {
-          const apptResult = await createGHLAppointment(
-            ghlConnection,
-            appointment,
-            property.ghl_contact_id
-          );
-          await logSync(
-            "appointment",
-            "to_ghl",
-            "appointment",
-            appointment_id,
-            apptResult.ghl_appointment_id,
-            "success"
-          );
-          result = { success: true, ghl_appointment_id: apptResult.ghl_appointment_id };
-        } catch (error) {
-          await logSync(
-            "appointment",
-            "to_ghl",
-            "appointment",
-            appointment_id,
-            null,
-            "failed",
-            error instanceof Error ? error.message : String(error)
-          );
-          throw error;
-        }
-        break;
-      }
-
-      case "trigger_workflow": {
-        // Get property for contact ID
-        const { data: property, error: propError } = await scopeProperties(
-          supabase.from("properties").select("ghl_contact_id").eq("id", property_id),
-        ).maybeSingle();
-
-        if (propError || !property?.ghl_contact_id) {
-          return new Response(
-            JSON.stringify({ error: "Property not synced to GHL" }),
-            {
-              status: 400,
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            }
-          );
-        }
-
-        try {
-          await triggerGHLWorkflow(ghlConnection, workflow_id, property.ghl_contact_id);
-          result = { success: true };
-        } catch (error) {
-          throw error;
-        }
-        break;
-      }
-
-      case "bulk_sync": {
-        // Get all unsynced or specified properties
-        let query = scopeProperties(
-          supabase.from("properties").select("*"),
-        );
-
-        if (properties && properties.length > 0) {
-          query = query.in("id", properties);
-        } else {
-          query = query.is("ghl_contact_id", null);
-        }
-
-        const { data: propsToSync, error: propsError } = await query.limit(500);
-
-        if (propsError) {
-          throw new Error("Failed to fetch properties");
-        }
-
-        let synced = 0;
-        let failed = 0;
-        const errors: Array<{ property_id: string; error: string }> = [];
-
-        for (const property of propsToSync || []) {
-          try {
-            const createResult = await createGHLContact(ghlConnection, property);
-            
-            if (connection.sync_pipeline_enabled) {
-              await syncToGHLPipeline(ghlConnection, property, createResult.ghl_id);
-            }
-
-            await supabase
-              .from("properties")
-              .update({
-                ghl_contact_id: createResult.ghl_id,
-                ghl_last_sync: new Date().toISOString(),
-              })
-              .eq("id", property.id);
-
-            await logSync("contact", "to_ghl", "property", property.id, createResult.ghl_id, "success");
-            synced++;
-          } catch (error) {
-            failed++;
-            const errorMsg = error instanceof Error ? error.message : String(error);
-            errors.push({ property_id: property.id, error: errorMsg });
-            await logSync("contact", "to_ghl", "property", property.id, null, "failed", errorMsg);
-          }
-        }
-
-        // Update last sync time on connection
-        await supabase
-          .from("ghl_connections")
-          .update({ last_sync_at: new Date().toISOString() })
-          .eq("user_id", userId);
-
-        result = { success: true, synced, failed, errors, total: propsToSync?.length || 0 };
-        break;
-      }
-
-      default:
-        return new Response(JSON.stringify({ error: "Unknown action" }), {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+    if (body.action === "list_pipelines") {
+      const result = await request(
+        `/opportunities/pipelines?locationId=${encodeURIComponent(connection.location_id)}`,
+      );
+      return reply({
+        pipelines: (result.pipelines || []).map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          stages: (p.stages || []).map((s: any) => ({
+            id: s.id,
+            name: s.name,
+          })),
+        })),
+      });
     }
-
-    return new Response(JSON.stringify(result), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  } catch (error) {
-    console.error("GHL Sync Error:", error);
-    const errorMsg = error instanceof Error ? error.message : "Internal error";
-    return new Response(
-      JSON.stringify({ error: errorMsg }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+    if (body.action === "list_custom_fields") {
+      const result = await request(
+        `/locations/${encodeURIComponent(connection.location_id)}/customFields`,
+      );
+      return reply({
+        customFields: (result.customFields || []).map((f: any) => ({
+          id: f.id,
+          name: f.name,
+          dataType: f.dataType,
+        })),
+      });
+    }
+    if (body.action === "update_settings") {
+      const settings = { ...connection.settings, ...body.settings };
+      if (
+        settings.auto_push &&
+        Deno.env.get("GHL_QUEUE_SCHEDULER_READY") !== "true"
+      )
+        throw new GHLFailure(
+          "Automatic push requires secure queue scheduler provisioning; manual push is available",
+          409,
+        );
+      const mappings = body.field_mappings || connection.field_mappings || {};
+      if (
+        Object.keys(mappings).some((k) => !LEAD_FIELDS.includes(k)) ||
+        Object.values(mappings).some(
+          (v) =>
+            ![
+              "none",
+              "firstName",
+              "lastName",
+              "email",
+              "phone",
+              "address1",
+              "city",
+              "state",
+              "postalCode",
+            ].includes(String(v)) && !/^custom:[\w-]{1,100}$/.test(String(v)),
+        )
+      )
+        throw new GHLFailure("Unknown lead field mapping", 400);
+      const fields = Object.values(mappings).filter((v: any) =>
+        String(v).startsWith("custom:"),
+      ) as string[];
+      if (fields.length) {
+        const available = await request(
+          `/locations/${encodeURIComponent(connection.location_id)}/customFields`,
+        );
+        const known = new Set(
+          (available.customFields || []).map((f: any) => f.id),
+        );
+        if (fields.some((f) => !known.has(f.slice(7))))
+          throw new GHLFailure("Custom field is not in this GHL location", 400);
       }
+      if (settings.create_opportunity) {
+        const available = await request(
+          `/opportunities/pipelines?locationId=${encodeURIComponent(connection.location_id)}`,
+        );
+        const pipeline = (available.pipelines || []).find(
+          (p: any) => p.id === settings.pipeline_id,
+        );
+        if (
+          !pipeline?.stages?.some(
+            (s: any) => s.id === settings.pipeline_stage_id,
+          )
+        )
+          throw new GHLFailure("Choose a valid pipeline and stage", 400);
+      }
+      await check(
+        await admin
+          .from("ghl_connections")
+          .update({
+            settings,
+            field_mappings: mappings,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", connection.id),
+      );
+      return reply({ success: true });
+    }
+    if (body.action === "batch_status") {
+      const batch = requireValue(body.batch_id, "Batch ID required");
+      const rows = await check(
+        await admin
+          .from("ghl_push_queue")
+          .select("status,error_message,record_id,record_type")
+          .eq("organization_id", orgId)
+          .eq("batch_id", batch),
+      );
+      return reply({
+        total: rows.length,
+        pushed: rows.filter((r: any) => r.status === "pushed").length,
+        failed: rows.filter((r: any) => r.status === "failed").length,
+        pending: rows.filter((r: any) =>
+          ["pending", "processing"].includes(r.status),
+        ).length,
+        errors: rows
+          .filter((r: any) => r.error_message)
+          .map((r: any) => ({
+            property_id: r.record_id,
+            error: r.error_message,
+          })),
+      });
+    }
+    if (
+      [
+        "sync_property",
+        "sync_contact",
+        "bulk_sync",
+        "retry",
+        "retry_all_failed",
+      ].includes(body.action)
+    ) {
+      const batch = crypto.randomUUID();
+      const type =
+        body.action === "sync_contact" ? "deal_source" : body.record_type;
+      if (body.action === "retry_all_failed") {
+        for (const recordType of ["property", "deal_source"]) {
+          const rows = await check(
+            await admin
+              .from(table(recordType))
+              .select("id")
+              .eq("organization_id", orgId)
+              .eq("ghl_push_status", "failed")
+              .limit(500),
+          );
+          if (rows.length)
+            await enqueue(
+              recordType,
+              rows.map((r: any) => r.id),
+              batch,
+            );
+        }
+      } else if (body.action === "bulk_sync") {
+        const ids =
+          body.properties ||
+          (
+            await check(
+              await admin
+                .from(table(type))
+                .select("id")
+                .eq("organization_id", orgId)
+                .is("ghl_contact_id", null)
+                .limit(500),
+            )
+          ).map((r: any) => r.id);
+        if (ids.length) await enqueue(type, ids, batch);
+      } else {
+        await enqueue(
+          type,
+          [
+            requireValue(
+              body.property_id || body.record_id,
+              "Lead ID required",
+            ),
+          ],
+          batch,
+        );
+      }
+      return reply({ success: true, batch_id: batch, ...(await drain(orgId)) });
+    }
+    if (body.action === "sync_appointment") {
+      const appointment = await check(
+        await admin
+          .from("appointments")
+          .select("*")
+          .eq(
+            "id",
+            requireValue(body.appointment_id, "Appointment ID required"),
+          )
+          .maybeSingle(),
+      );
+      if (!appointment) throw new GHLFailure("Appointment not found", 404);
+      const property = appointment.property_id
+        ? await check(
+            await admin
+              .from("properties")
+              .select("ghl_contact_id,organization_id")
+              .eq("id", appointment.property_id)
+              .eq("organization_id", orgId)
+              .maybeSingle(),
+          )
+        : null;
+      if (
+        (appointment.organization_id &&
+          appointment.organization_id !== orgId) ||
+        (!appointment.organization_id && !property)
+      )
+        throw new GHLFailure("Appointment workspace access denied", 403);
+      if (!property?.ghl_contact_id)
+        throw new GHLFailure("Push the linked property to GHL first", 409);
+      const calendar =
+        connection.settings?.calendar_id || connection.ghl_calendar_id;
+      if (!calendar)
+        throw new GHLFailure("Set a GHL Calendar ID in Settings", 409);
+      const start = new Date(appointment.scheduled_time);
+      if (!Number.isFinite(start.getTime()))
+        throw new GHLFailure("Invalid appointment time", 400);
+      const result = await request("/calendars/events/appointments", "POST", {
+        locationId: connection.location_id,
+        calendarId: calendar,
+        contactId: property.ghl_contact_id,
+        title: appointment.appointment_type || "Property Appointment",
+        startTime: start.toISOString(),
+        endTime: new Date(
+          start.getTime() + (appointment.duration_minutes || 30) * 60000,
+        ).toISOString(),
+      });
+      const appointmentId = result.id || result.appointment?.id;
+      if (!appointmentId)
+        throw new GHLFailure("GHL returned no appointment ID");
+      await check(
+        await admin.from("ghl_sync_log").insert({
+          organization_id: orgId,
+          user_id: userId,
+          sync_type: "appointment",
+          direction: "to_ghl",
+          record_type: "appointment",
+          record_id: appointment.id,
+          status: "success",
+          ghl_id: appointmentId,
+        }),
+      );
+      return reply({ success: true, ghl_appointment_id: appointmentId });
+    }
+    if (body.action === "trigger_workflow") {
+      const property = await check(
+        await admin
+          .from("properties")
+          .select("ghl_contact_id")
+          .eq("id", requireValue(body.property_id, "Property ID required"))
+          .eq("organization_id", orgId)
+          .maybeSingle(),
+      );
+      if (!property?.ghl_contact_id)
+        throw new GHLFailure("Push this property to GHL first", 409);
+      await request(
+        `/contacts/${encodeURIComponent(property.ghl_contact_id)}/workflow/${encodeURIComponent(requireValue(body.workflow_id, "Workflow ID required"))}`,
+        "POST",
+      );
+      return reply({ success: true });
+    }
+    return reply({ error: "Unknown action" }, 400);
+  } catch (error) {
+    const failure =
+      error instanceof GHLFailure
+        ? error
+        : new GHLFailure("GHL operation unavailable", 503);
+    return reply(
+      { error: failure.message },
+      failure.status,
+      failure.retryAfter,
     );
   }
 });

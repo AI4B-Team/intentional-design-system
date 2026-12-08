@@ -1,3 +1,4 @@
+import { useGHLConnection } from "@/hooks/useGHLIntegration";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -52,6 +53,8 @@ function AppointmentRow({
   appointment: Appointment;
   onEdit: (a: Appointment, m: EditorMode) => void;
 }) {
+  const { data: ghl } = useGHLConnection();
+  const connected = ghl?.is_active && ghl.has_token;
   const [syncing, setSyncing] = useState(false);
   const sync = async () => {
     setSyncing(true);
@@ -184,7 +187,7 @@ function AppointmentRow({
             <TooltipContent>{action.name}</TooltipContent>
           </Tooltip>
         ))}
-        {a.properties?.ghl_contact_id && (
+        {!connected ? <Button variant="outline" size="sm" asChild><Link to="/settings/integrations">Connect GHL</Link></Button> : a.properties?.ghl_contact_id && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

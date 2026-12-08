@@ -1,226 +1,155 @@
 import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
 import { getActiveOrganizationId } from "@/lib/activeOrganization";
-import { scopeToWorkspace } from "@/lib/workspaceScope";
-
-// ============ TYPES ============
-
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 export interface GHLSyncResult {
   success: boolean;
   ghl_id?: string;
   ghl_appointment_id?: string;
   error?: string;
+  batch_id?: string;
 }
-
 export interface BulkSyncResult {
   success: boolean;
   synced: number;
   failed: number;
+  pending: number;
   total: number;
   errors: Array<{ property_id: string; error: string }>;
 }
-
+export interface GHLBatchStatus {
+  total: number;
+  pushed: number;
+  failed: number;
+  pending: number;
+  errors: BulkSyncResult["errors"];
+}
 export interface GHLWorkflow {
   id: string;
   name: string;
 }
-
-// ============ API FUNCTIONS ============
-
-const FUNCTION_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ghl-sync`;
-
-async function callGHLSync(action: string, data: Record<string, unknown>): Promise<unknown> {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-
-  if (!token) {
-    throw new Error("Not authenticated");
-  }
-
-  const response = await fetch(FUNCTION_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ action, organization_id: getActiveOrganizationId(), ...data }),
+export async function callGHLSync<T = Record<string, unknown>>(
+  action: string,
+  data: Record<string, unknown> = {},
+): Promise<T> {
+  const organizationId = getActiveOrganizationId();
+  if (!organizationId) throw new Error("Choose a workspace first");
+  const { data: result, error } = await supabase.functions.invoke("ghl-sync", {
+    body: { action, organization_id: organizationId, ...data },
   });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(result.error || "Sync failed");
+  if (error) {
+    let message = "GHL request failed. Please retry.";
+    if (error.context instanceof Response) {
+      try {
+        const body = await error.context.json();
+        message = body.error || message;
+      } catch {
+        /* no provider details */
+      }
+    }
+    throw new Error(message);
   }
-
-  return result;
+  if (result?.error) throw new Error(result.error);
+  return result as T;
 }
-
-// Sync a single property to GHL
-export async function syncPropertyToGHL(propertyId: string): Promise<GHLSyncResult> {
-  try {
-    const result = await callGHLSync("sync_property", { property_id: propertyId });
-    return result as GHLSyncResult;
-  } catch (error) {
-    console.error("Sync property error:", error);
-    throw error;
-  }
-}
-
-// Sync an appointment to GHL
-export async function syncAppointmentToGHL(appointmentId: string): Promise<GHLSyncResult> {
-  try {
-    const result = await callGHLSync("sync_appointment", { appointment_id: appointmentId });
-    return result as GHLSyncResult;
-  } catch (error) {
-    console.error("Sync appointment error:", error);
-    throw error;
-  }
-}
-
-// Trigger a GHL workflow
-export async function triggerGHLWorkflow(
-  propertyId: string,
-  workflowId: string
-): Promise<{ success: boolean }> {
-  try {
-    const result = await callGHLSync("trigger_workflow", {
-      property_id: propertyId,
-      workflow_id: workflowId,
-    });
-    return result as { success: boolean };
-  } catch (error) {
-    console.error("Trigger workflow error:", error);
-    throw error;
-  }
-}
-
-// Bulk sync properties to GHL
-export async function bulkSyncToGHL(
-  propertyIds?: string[]
+export async function pushGHLLeads(
+  ids?: string[],
+  recordType: "property" | "deal_source" = "property",
+  onProgress?: (status: GHLBatchStatus) => void,
+  action = "bulk_sync",
 ): Promise<BulkSyncResult> {
-  try {
-    const result = await callGHLSync("bulk_sync", {
-      properties: propertyIds,
+  const started = await callGHLSync<{ batch_id: string }>(action, {
+    record_type: recordType,
+    ...(ids ? { properties: ids } : {}),
+  });
+  const deadline = Date.now() + 120000;
+  let status = await callGHLSync<GHLBatchStatus>("batch_status", {
+    batch_id: started.batch_id,
+  });
+  onProgress?.(status);
+  while (status.pending > 0 && Date.now() < deadline) {
+    await callGHLSync("drain_queue");
+    status = await callGHLSync<GHLBatchStatus>("batch_status", {
+      batch_id: started.batch_id,
     });
-    return result as BulkSyncResult;
-  } catch (error) {
-    console.error("Bulk sync error:", error);
-    throw error;
+    onProgress?.(status);
+    if (status.pending > 0)
+      await new Promise((resolve) => setTimeout(resolve, 1500));
   }
+  return {
+    success: status.failed === 0 && status.pending === 0,
+    synced: status.pushed,
+    failed: status.failed,
+    pending: status.pending,
+    total: status.total,
+    errors: status.errors,
+  };
 }
-
-// ============ REACT HOOKS ============
-
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/contexts/AuthContext";
-import { useCurrentOrganizationId } from "@/hooks/useOrganizationId";
-
+export const bulkSyncToGHL = (ids?: string[]) => pushGHLLeads(ids);
+export async function syncPropertyToGHL(
+  propertyId: string,
+): Promise<GHLSyncResult> {
+  const result = await pushGHLLeads([propertyId]);
+  if (!result.success)
+    throw new Error(
+      result.errors[0]?.error ||
+        (result.pending
+          ? "Push pending; check the Push Log and retry later"
+          : "Push failed"),
+    );
+  return { success: true };
+}
+export const syncAppointmentToGHL = (appointmentId: string) =>
+  callGHLSync<GHLSyncResult>("sync_appointment", {
+    appointment_id: appointmentId,
+  });
+export const triggerGHLWorkflow = (propertyId: string, workflowId: string) =>
+  callGHLSync<{ success: boolean }>("trigger_workflow", {
+    property_id: propertyId,
+    workflow_id: workflowId,
+  });
 export function useSyncPropertyToGHL() {
-  const queryClient = useQueryClient();
-
+  const client = useQueryClient();
   return useMutation({
     mutationFn: syncPropertyToGHL,
-    onSuccess: (result, propertyId) => {
-      toast.success("Property synced to GoHighLevel", {
-        description: `Contact ID: ${result.ghl_id?.substring(0, 8)}...`,
-      });
-      queryClient.invalidateQueries({ queryKey: ["property", propertyId] });
-      queryClient.invalidateQueries({ queryKey: ["ghl-sync-logs"] });
+    onSuccess: () => {
+      toast.success("Lead pushed to GoHighLevel");
+      client.invalidateQueries({ queryKey: ["property"] });
+      client.invalidateQueries({ queryKey: ["properties"] });
+      client.invalidateQueries({ queryKey: ["ghl-sync-logs"] });
     },
-    onError: (error: Error) => {
-      toast.error("Sync failed", {
-        description: error.message,
-      });
-    },
+    onError: (e: Error) => toast.error(e.message),
   });
 }
-
 export function useSyncAppointmentToGHL() {
-  const queryClient = useQueryClient();
-
   return useMutation({
     mutationFn: syncAppointmentToGHL,
-    onSuccess: () => {
-      toast.success("Appointment synced to GoHighLevel");
-      queryClient.invalidateQueries({ queryKey: ["ghl-sync-logs"] });
-    },
-    onError: (error: Error) => {
-      toast.error("Sync failed", {
-        description: error.message,
-      });
-    },
+    onSuccess: () => toast.success("Appointment pushed to GoHighLevel"),
+    onError: (e: Error) => toast.error(e.message),
   });
 }
-
 export function useTriggerGHLWorkflow() {
   return useMutation({
-    mutationFn: ({ propertyId, workflowId }: { propertyId: string; workflowId: string }) =>
-      triggerGHLWorkflow(propertyId, workflowId),
-    onSuccess: () => {
-      toast.success("Workflow triggered in GoHighLevel");
-    },
-    onError: (error: Error) => {
-      toast.error("Failed to trigger workflow", {
-        description: error.message,
-      });
-    },
+    mutationFn: ({
+      propertyId,
+      workflowId,
+    }: {
+      propertyId: string;
+      workflowId: string;
+    }) => triggerGHLWorkflow(propertyId, workflowId),
+    onSuccess: () => toast.success("Workflow triggered in GoHighLevel"),
+    onError: (e: Error) => toast.error(e.message),
   });
 }
-
 export function useBulkSyncToGHL() {
-  const queryClient = useQueryClient();
-
+  const client = useQueryClient();
   return useMutation({
     mutationFn: bulkSyncToGHL,
-    onSuccess: (result) => {
-      if (result.failed === 0) {
-        toast.success("Bulk sync completed", {
-          description: `${result.synced} properties synced successfully`,
-        });
-      } else {
-        toast.warning("Bulk sync completed with errors", {
-          description: `${result.synced} synced, ${result.failed} failed`,
-        });
-      }
-      queryClient.invalidateQueries({ queryKey: ["properties"] });
-      queryClient.invalidateQueries({ queryKey: ["ghl-connection"] });
-      queryClient.invalidateQueries({ queryKey: ["ghl-sync-logs"] });
+    onSettled: () => {
+      client.invalidateQueries({ queryKey: ["properties"] });
+      client.invalidateQueries({ queryKey: ["ghl-sync-logs"] });
     },
-    onError: (error: Error) => {
-      toast.error("Bulk sync failed", {
-        description: error.message,
-      });
-    },
+    onError: (e: Error) => toast.error(e.message),
   });
 }
-
-export function useUnsyncedPropertiesCount() {
-  const { user } = useAuth();
-  const organizationId = useCurrentOrganizationId();
-
-  return useQuery({
-    queryKey: ["unsynced-properties-count", organizationId, user?.id],
-    queryFn: async () => {
-      const { count, error } = await scopeToWorkspace(
-        supabase
-          .from("properties")
-          .select("id", { count: "exact", head: true })
-          .is("ghl_contact_id", null),
-        organizationId,
-        user!.id,
-      );
-
-      if (error) throw error;
-      return count || 0;
-    },
-    enabled: !!user?.id,
-  });
-}
-
-// Predefined workflows (would come from GHL API in real implementation)
-export const GHL_WORKFLOWS: GHLWorkflow[] = [
-  { id: "sms_sequence_1", name: "SMS Follow-up Sequence" },
-  { id: "email_sequence_1", name: "Email Nurture Sequence" },
-  { id: "offer_followup", name: "Offer Follow-up" },
-  { id: "hot_lead", name: "Hot Lead Sequence" },
-];
+export const GHL_WORKFLOWS: GHLWorkflow[] = [];

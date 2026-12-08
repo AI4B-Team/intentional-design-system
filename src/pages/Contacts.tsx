@@ -1,3 +1,6 @@
+import { GHLPushButton } from "@/components/settings/ghl/GHLPushButton";
+import { GHLStatusBadge } from "@/components/settings/ghl/GHLStatusBadge";
+import { Checkbox } from "@/components/ui/checkbox";
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -63,6 +66,7 @@ export default function Contacts() {
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [defaultAddType, setDefaultAddType] = useState<DealSourceType | undefined>(undefined);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [deleteId, setDeleteId] = useState<string | null>(null);
   
   // Filter states
@@ -291,11 +295,14 @@ export default function Contacts() {
           </Card>
         </div>
 
+        {selectedIds.size > 0 && <div className="flex flex-wrap items-center gap-3"><span className="tabular-nums">{selectedIds.size} Selected</span><GHLPushButton ids={Array.from(selectedIds)} recordType="deal_source" /><Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>Clear Selection</Button></div>}
+
         {/* Table */}
         <Card className="overflow-hidden">
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/50">
+                <TableHead className="w-12"><Checkbox aria-label="Select All Contacts" checked={filteredContacts.length > 0 && filteredContacts.every(c => selectedIds.has(c.id))} onCheckedChange={v => setSelectedIds(v ? new Set(filteredContacts.map(c => c.id)) : new Set())}/></TableHead>
                 <TableHead className="font-semibold">Contact</TableHead>
                 <TableHead className="font-semibold">State</TableHead>
                 <TableHead className="font-semibold">Phone</TableHead>
@@ -321,7 +328,7 @@ export default function Contacts() {
                 ))
               ) : filteredContacts.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="h-32 text-center">
+                  <TableCell colSpan={8} className="h-32 text-center">
                     <EmptyState
                       icon={<Users className="h-9 w-9 text-muted-foreground opacity-70" />}
                       title="No contacts yet"
@@ -338,6 +345,7 @@ export default function Contacts() {
                     className="cursor-pointer hover:bg-muted/50 transition-colors"
                     onClick={() => navigate(`/contacts/${contact.id}`)}
                   >
+                    <TableCell onClick={e => e.stopPropagation()}><Checkbox aria-label={`Select ${contact.name}`} checked={selectedIds.has(contact.id)} onCheckedChange={v => setSelectedIds(current => {const next = new Set(current);if(v)next.add(contact.id);else next.delete(contact.id);return next;})}/></TableCell>
                     <TableCell>
                       <div>
                         <p className="font-medium text-foreground">{contact.name}</p>
@@ -386,6 +394,7 @@ export default function Contacts() {
                       <Badge variant="outline" className={cn("capitalize", getStatusColor(contact.status))}>
                         {contact.status || "cold"}
                       </Badge>
+                      <GHLStatusBadge status={contact.ghl_push_status} />
                     </TableCell>
                     <TableCell>
                       <DropdownMenu>

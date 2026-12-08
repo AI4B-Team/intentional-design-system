@@ -129,7 +129,7 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.ghl-sync]
-verify_jwt = true  # Invoked from the app to push records into GoHighLevel
+verify_jwt = false  # JWT + exact workspace membership in code; scheduler uses managed cron-auth
 
 [functions.lob-api]
 verify_jwt = true
