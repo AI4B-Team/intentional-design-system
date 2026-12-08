@@ -1,0 +1,29 @@
+<svg viewBox="0 0 640 400" role="img" aria-label="E-signature backend flow" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    text { font-family: var(--font-sans); fill: var(--fg-primary); font-size: 14px; font-weight: 480; }
+    .small { font-size: 12px; fill: var(--fg-secondary); }
+    .box { fill: var(--bg-secondary); stroke: var(--fg-secondary); stroke-width: 1; rx: 8; }
+    .accent { fill: var(--bg-accent-translucent); stroke: var(--fg-accent); stroke-width: 1; rx: 8; }
+    .wire { stroke: var(--fg-secondary); stroke-width: 1; fill: none; marker-end: url(#arrow); }
+    .zone { fill: none; stroke: var(--border-translucent); stroke-width: 1; stroke-dasharray: 4 3; rx: 8; }
+  </style>
+  <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="var(--fg-secondary)"/></marker></defs>
+  <rect class="zone" x="12" y="12" width="616" height="100"/>
+  <text class="small" x="26" y="32">authenticated workspace</text>
+  <rect class="box" x="32" y="48" width="140" height="44"/><text x="102" y="75" text-anchor="middle">Send / Manage</text>
+  <rect class="box" x="250" y="48" width="140" height="44"/><text x="320" y="75" text-anchor="middle">Envelope + Fields</text>
+  <rect class="box" x="468" y="48" width="140" height="44"/><text x="538" y="75" text-anchor="middle">Private PDF</text>
+  <path class="wire" d="M172 70 H250"/><path class="wire" d="M390 70 H468"/>
+  <rect class="zone" x="12" y="132" width="616" height="126"/>
+  <text class="small" x="26" y="152">public recipient · hashed token only</text>
+  <rect class="accent" x="32" y="170" width="164" height="58"/><text x="114" y="195" text-anchor="middle">Signing Session</text><text class="small" x="114" y="214" text-anchor="middle">turn + expiry checks</text>
+  <rect class="box" x="250" y="170" width="140" height="58"/><text x="320" y="195" text-anchor="middle">Consent + Submit</text><text class="small" x="320" y="214" text-anchor="middle">required fields</text>
+  <rect class="box" x="444" y="170" width="164" height="58"/><text x="526" y="195" text-anchor="middle">Next Signer</text><text class="small" x="526" y="214" text-anchor="middle">or Decline</text>
+  <path class="wire" d="M196 199 H250"/><path class="wire" d="M390 199 H444"/>
+  <rect class="zone" x="12" y="278" width="616" height="106"/>
+  <text class="small" x="26" y="298">completion + evidence</text>
+  <rect class="box" x="32" y="316" width="164" height="46"/><text x="114" y="344" text-anchor="middle">Flatten with pdf-lib</text>
+  <rect class="box" x="250" y="316" width="140" height="46"/><text x="320" y="344" text-anchor="middle">Certificate + SHA-256</text>
+  <rect class="box" x="444" y="316" width="164" height="46"/><text x="526" y="344" text-anchor="middle">Completed + Audit Log</text>
+  <path class="wire" d="M320 228 V278 H114 V316"/><path class="wire" d="M196 339 H250"/><path class="wire" d="M390 339 H444"/>
+</svg>
