@@ -127,6 +127,13 @@
       "when": 1796732902770,
       "tag": "0017_harden_deal_tool_write_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796733821382,
+      "tag": "0018_tighten_buy_boxes_write_check",
+      "breakpoints": true
     }
   ]
 }

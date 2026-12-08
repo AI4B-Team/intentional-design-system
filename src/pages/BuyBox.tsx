@@ -30,6 +30,14 @@ import { BuyBoxCreator } from "@/components/property-scout/BuyBoxCreator";
 import { BuyBoxWizard } from "@/components/marketplace-deals/BuyBoxWizard";
 import { BuyBox as BuyBoxType } from "@/types/property-scout";
 import { toast } from "sonner";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import type { Tables, Json } from "@/integrations/supabase/types";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { MapPin, Sparkles, X } from "lucide-react";
 
 interface PendingMarketTarget {
@@ -106,97 +114,57 @@ function BuyBoxRefinementBanner() {
 }
 
 
-// Mock data for buy boxes
-const mockBuyBoxes: (BuyBoxType & { matchCount?: number })[] = [
-  {
-    id: "1",
-    name: "Florida Single Family",
-    description: "Single family homes in Florida under $300k with good equity",
-    ownerId: "user1",
-    isActive: true,
-    visibleToScouts: [],
-    criteria: {
-      states: ["FL"],
-      propertyTypes: ["single_family"],
-      minPrice: 100000,
-      maxPrice: 300000,
-      minBedrooms: 3,
-      conditions: ["good", "fair"],
-    },
-    requiredFields: {
-      address: true,
-      propertyType: true,
-      estimatedValue: true,
-      condition: true,
-      photos: { required: true, minimum: 3 },
-      ownerInfo: true,
-      motivationLevel: true,
-      notes: false,
-    },
-    createdAt: "2024-01-15",
-    updatedAt: "2024-01-20",
-    matchCount: 24,
-  },
-  {
-    id: "2",
-    name: "Texas Multi-Family",
-    description: "Multi-family properties in Texas metro areas",
-    ownerId: "user1",
-    isActive: true,
-    visibleToScouts: [],
-    criteria: {
-      states: ["TX"],
-      propertyTypes: ["multi_family"],
-      minPrice: 200000,
-      maxPrice: 500000,
-      conditions: ["good", "fair", "poor"],
-    },
-    requiredFields: {
-      address: true,
-      propertyType: true,
-      estimatedValue: true,
-      condition: true,
-      photos: { required: true, minimum: 5 },
-      ownerInfo: true,
-      motivationLevel: true,
-      notes: true,
-    },
-    createdAt: "2024-01-10",
-    updatedAt: "2024-01-18",
-    matchCount: 12,
-  },
-  {
-    id: "3",
-    name: "Distressed Properties Nationwide",
-    description: "Any distressed property with significant equity",
-    ownerId: "user1",
-    isActive: false,
-    visibleToScouts: [],
-    criteria: {
-      conditions: ["poor", "distressed"],
-      minEquity: 30,
-    },
-    requiredFields: {
-      address: true,
-      propertyType: true,
-      estimatedValue: true,
-      condition: true,
-      photos: { required: true, minimum: 5 },
-      ownerInfo: true,
-      motivationLevel: true,
-      notes: true,
-    },
-    createdAt: "2024-01-05",
-    updatedAt: "2024-01-05",
-    matchCount: 0,
-  },
-];
+type BuyBoxRow = Tables<"buy_boxes">;
+type BuyBoxView = BuyBoxType & { matchCount: number | null; offersSent: number | null; dealsClosed: number | null };
+
+const DEFAULT_REQUIRED: BuyBoxType["requiredFields"] = {
+  address: true, propertyType: true, estimatedValue: true, condition: true,
+  photos: { required: true, minimum: 3 }, ownerInfo: true, motivationLevel: true, notes: false,
+};
+
+/** criteria jsonb holds the wizard criteria plus description/requiredFields/visibleToScouts under underscore keys */
+function rowToView(r: BuyBoxRow): BuyBoxView {
+  const c = (r.criteria && typeof r.criteria === "object" && !Array.isArray(r.criteria) ? r.criteria : {}) as Record<string, unknown>;
+  const { _description, _requiredFields, _visibleToScouts, ...criteria } = c;
+  return {
+    id: r.id, name: r.name, ownerId: r.user_id, isActive: r.is_active ?? false,
+    description: (_description as string) || undefined,
+    visibleToScouts: (_visibleToScouts as string[]) || [],
+    requiredFields: (_requiredFields as BuyBoxType["requiredFields"]) || DEFAULT_REQUIRED,
+    criteria: criteria as BuyBoxType["criteria"],
+    createdAt: r.created_at || "", updatedAt: r.updated_at || "",
+    matchCount: null, offersSent: r.total_offers_sent, dealsClosed: r.total_deals_closed,
+  };
+}
+
+function toCriteria(bb: Partial<BuyBoxType>, prev?: BuyBoxType): Json {
+  return {
+    ...(bb.criteria ?? prev?.criteria ?? {}),
+    _description: bb.description ?? prev?.description ?? null,
+    _requiredFields: bb.requiredFields ?? prev?.requiredFields ?? DEFAULT_REQUIRED,
+    _visibleToScouts: bb.visibleToScouts ?? prev?.visibleToScouts ?? [],
+  } as unknown as Json;
+}
 
 const BuyBox: React.FC = () => {
-  const [buyBoxes, setBuyBoxes] = useState(mockBuyBoxes);
+  const { organization } = useOrganization();
+  const qc = useQueryClient();
+  const queryKey = ["buy-boxes", organization?.id];
+  const { data: buyBoxes = [], isLoading, error } = useQuery({
+    queryKey,
+    enabled: !!organization?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("buy_boxes").select("*")
+        .eq("organization_id", organization!.id).order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data || []).map(rowToView);
+    },
+  });
+  const refresh = () => qc.invalidateQueries({ queryKey });
   const [searchQuery, setSearchQuery] = useState("");
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [editingBuyBox, setEditingBuyBox] = useState<BuyBoxType | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<BuyBoxView | null>(null);
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
 
   const filteredBuyBoxes = buyBoxes.filter(
@@ -205,68 +173,64 @@ const BuyBox: React.FC = () => {
       bb.description?.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const handleSave = (buyBox: Partial<BuyBoxType>) => {
-    if (editingBuyBox) {
-      setBuyBoxes((prev) =>
-        prev.map((bb) =>
-          bb.id === editingBuyBox.id ? { ...bb, ...buyBox, updatedAt: new Date().toISOString() } : bb
-        )
-      );
-      toast.success("Buy box updated successfully");
-    } else {
-      const newBuyBox: BuyBoxType & { matchCount: number } = {
-        id: Date.now().toString(),
-        name: buyBox.name || "Untitled Buy Box",
-        description: buyBox.description,
-        ownerId: "user1",
-        isActive: buyBox.isActive ?? true,
-        visibleToScouts: buyBox.visibleToScouts || [],
-        criteria: buyBox.criteria || {},
-        requiredFields: buyBox.requiredFields || {
-          address: true,
-          propertyType: true,
-          estimatedValue: true,
-          condition: true,
-          photos: { required: true, minimum: 3 },
-          ownerInfo: true,
-          motivationLevel: true,
-          notes: false,
-        },
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        matchCount: 0,
-      };
-      setBuyBoxes((prev) => [newBuyBox, ...prev]);
-      toast.success("Buy box created successfully");
+  const handleSave = async (buyBox: Partial<BuyBoxType>) => {
+    try {
+      if (editingBuyBox) {
+        const { error } = await supabase.from("buy_boxes").update({
+          name: buyBox.name || editingBuyBox.name,
+          is_active: buyBox.isActive ?? editingBuyBox.isActive,
+          criteria: toCriteria(buyBox, editingBuyBox),
+        }).eq("id", editingBuyBox.id);
+        if (error) throw error;
+        toast.success("Buy box updated");
+      } else {
+        await insertBox({ ...buyBox, name: buyBox.name || "Untitled Buy Box" });
+        toast.success("Buy box created");
+      }
+      await refresh();
+      setShowCreateDialog(false);
+      setEditingBuyBox(null);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save buy box");
     }
-    setShowCreateDialog(false);
-    setEditingBuyBox(null);
   };
 
-  const handleToggleActive = (id: string) => {
-    setBuyBoxes((prev) =>
-      prev.map((bb) =>
-        bb.id === id ? { ...bb, isActive: !bb.isActive, updatedAt: new Date().toISOString() } : bb
-      )
-    );
-    toast.success("Buy box status updated");
+  const insertBox = async (bb: Partial<BuyBoxType>) => {
+    if (!organization?.id) throw new Error("No workspace selected");
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error("You must be signed in");
+    const { error } = await supabase.from("buy_boxes").insert({
+      name: bb.name || "Untitled Buy Box", is_active: bb.isActive ?? true,
+      criteria: toCriteria(bb), user_id: user.id, organization_id: organization.id,
+    });
+    if (error) throw error;
   };
 
-  const handleDuplicate = (buyBox: BuyBoxType) => {
-    const duplicate: BuyBoxType & { matchCount: number } = {
-      ...buyBox,
-      id: Date.now().toString(),
-      name: `${buyBox.name} (Copy)`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      matchCount: 0,
-    };
-    setBuyBoxes((prev) => [duplicate, ...prev]);
-    toast.success("Buy box duplicated");
+  const handleToggleActive = async (id: string) => {
+    const bb = buyBoxes.find((b) => b.id === id);
+    if (!bb) return;
+    const { error } = await supabase.from("buy_boxes").update({ is_active: !bb.isActive }).eq("id", id);
+    if (error) return toast.error(error.message);
+    await refresh();
+    toast.success(bb.isActive ? "Buy box paused" : "Buy box activated");
   };
 
-  const handleDelete = (id: string) => {
-    setBuyBoxes((prev) => prev.filter((bb) => bb.id !== id));
+  const handleDuplicate = async (buyBox: BuyBoxType) => {
+    try {
+      await insertBox({ ...buyBox, name: `${buyBox.name} (Copy)` });
+      await refresh();
+      toast.success("Buy box duplicated");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not duplicate buy box");
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    const { error } = await supabase.from("buy_boxes").delete().eq("id", pendingDelete.id);
+    if (error) return toast.error(error.message);
+    setPendingDelete(null);
+    await refresh();
     toast.success("Buy box deleted");
   };
 
@@ -327,17 +291,19 @@ const BuyBox: React.FC = () => {
             }}
             onDuplicate={handleDuplicate}
             onToggleActive={handleToggleActive}
-            onDelete={handleDelete}
+            onDelete={(id) => setPendingDelete(buyBoxes.find((b) => b.id === id) || null)}
           />
         ))}
 
+        {isLoading && <p className="text-sm text-muted-foreground">Loading buy boxes…</p>}
+        {error && <p className="text-sm text-destructive">Could not load buy boxes.</p>}
         {/* Empty State */}
-        {filteredBuyBoxes.length === 0 && (
+        {!isLoading && !error && filteredBuyBoxes.length === 0 && (
           <div className="col-span-full flex flex-col items-center justify-center py-12 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted mb-4">
               <Target className="h-8 w-8 text-muted-foreground" />
             </div>
-            <h3 className="text-lg font-semibold mb-1">No buy boxes found</h3>
+            <h3 className="text-lg font-semibold mb-1">{searchQuery ? "No buy boxes found" : "No buy boxes yet"}</h3>
             <p className="text-muted-foreground mb-4">
               {searchQuery
                 ? "Try adjusting your search terms"
@@ -378,6 +344,18 @@ const BuyBox: React.FC = () => {
           </DialogBody>
         </DialogContent>
       </Dialog>
+      <AlertDialog open={!!pendingDelete} onOpenChange={(o) => !o && setPendingDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{pendingDelete?.name}"?</AlertDialogTitle>
+            <AlertDialogDescription>This permanently removes this one buy box.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDelete}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageLayout>
   );
 };

@@ -1,0 +1,1 @@
+ALTER POLICY "Users can manage own buy boxes" ON public.buy_boxes WITH CHECK (user_id = auth.uid() AND (organization_id IS NULL OR organization_id = ANY(public.user_org_ids())));
