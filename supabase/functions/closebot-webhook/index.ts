@@ -1,3 +1,4 @@
+import { resolveAppointmentOrganization } from "../_shared/appointment-org.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { emitHubEvent } from "../_shared/hub-emit.ts";
 
@@ -172,16 +173,18 @@ Deno.serve(async (req) => {
 
       // Create appointment if set
       if (appointmentTime && payload.property_id) {
-        await supabase.from("appointments").insert({
+        const organizationId = await resolveAppointmentOrganization(supabase, connection.organization_id, payload.property_id);
+        const { error: appointmentError } = await supabase.from("appointments").insert({
           created_by: connection.user_id,
           assigned_to: connection.user_id,
-          organization_id: connection.organization_id ?? null,
+          organization_id: organizationId,
           property_id: payload.property_id,
           scheduled_time: appointmentTime,
           appointment_type: "Seller Call (Closebot)",
           notes: `Set via Closebot conversation. Outcome: ${payload.outcome}`,
           status: "scheduled",
         });
+        if (appointmentError) console.error("Closebot appointment insert failed:", appointmentError);
       }
     }
 

@@ -1,4 +1,6 @@
 import * as React from "react";
+import { buildHistoryAnalytics } from "@/lib/call-stats";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
@@ -113,6 +115,7 @@ export default function DialerHistory() {
         .from("calls")
         .select("*")
         .eq("organization_id", organizationId)
+        .or("status.is.null,status.neq.scheduled")
         .gte("initiated_at", start.toISOString())
         .lte("initiated_at", end.toISOString())
         .order("initiated_at", { ascending: false });
@@ -221,49 +224,19 @@ export default function DialerHistory() {
     }
   };
 
-  // Mock analytics data
-  const mockVolumeData = [
-    { date: "Mon", made: 45, answered: 22, appointments: 3 },
-    { date: "Tue", made: 52, answered: 28, appointments: 4 },
-    { date: "Wed", made: 38, answered: 18, appointments: 2 },
-    { date: "Thu", made: 61, answered: 32, appointments: 5 },
-    { date: "Fri", made: 47, answered: 25, appointments: 3 },
-    { date: "Sat", made: 23, answered: 12, appointments: 1 },
-  ];
+  // Real analytics from the loaded calls
+  const analytics = React.useMemo(() => buildHistoryAnalytics(calls), [calls]);
 
-  const mockDispositionData = [
-    { name: "Appointment Set", value: 14, color: "hsl(var(--success))" },
-    { name: "Interested", value: 22, color: "hsl(var(--info))" },
-    { name: "Left Voicemail", value: 45, color: "hsl(var(--warning))" },
-    { name: "No Answer", value: 67, color: "hsl(var(--muted-foreground))" },
-    { name: "Not Interested", value: 34, color: "hsl(var(--destructive))" },
-    { name: "Other", value: 12, color: "hsl(var(--accent))" },
-  ];
-
-  const mockDurationData = [
-    { range: "<30s", count: 45 },
-    { range: "30s-1m", count: 32 },
-    { range: "1-2m", count: 28 },
-    { range: "2-5m", count: 41 },
-    { range: "5-10m", count: 23 },
-    { range: ">10m", count: 12 },
-  ];
-
-  const mockHeatmapData = [
-    { hour: "9-10", mon: 65, tue: 72, wed: 58, thu: 70, fri: 68, sat: 45 },
-    { hour: "10-11", mon: 78, tue: 75, wed: 80, thu: 76, fri: 74, sat: 52 },
-    { hour: "11-12", mon: 55, tue: 58, wed: 62, thu: 65, fri: 52, sat: 38 },
-    { hour: "12-1", mon: 42, tue: 45, wed: 48, thu: 50, fri: 44, sat: 30 },
-    { hour: "1-2", mon: 58, tue: 62, wed: 55, thu: 60, fri: 56, sat: 35 },
-    { hour: "2-3", mon: 72, tue: 78, wed: 75, thu: 80, fri: 70, sat: 42 },
-    { hour: "3-4", mon: 68, tue: 70, wed: 72, thu: 75, fri: 65, sat: 38 },
-    { hour: "4-5", mon: 55, tue: 58, wed: 52, thu: 55, fri: 48, sat: 25 },
-  ];
-
-  const mockAnalyticsStats = {
-    avgCallsToReach: 2.3,
-    avgTalkTime: 268,
-    conversionRate: 7.2,
+  const handleExport = () => {
+    if (filteredCalls.length === 0) { toast.info("No calls to export"); return; }
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const header = ["Date", "Contact", "Phone", "Direction", "Status", "Disposition", "Talk Seconds", "Notes"];
+    const lines = filteredCalls.map((c) => [c.initiated_at, c.contact_name, c.phone_number, c.direction, c.status, c.disposition, c.talk_time_seconds, c.notes].map(esc).join(","));
+    const blob = new Blob([[header.join(","), ...lines].join("\n")], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `call-history-${dateRange}.csv`; a.click();
+    URL.revokeObjectURL(url);
   };
 
   const dateRangeOptions = [
@@ -279,7 +252,7 @@ export default function DialerHistory() {
       <PageLayout
         title="Call History"
         headerActions={
-          <Button variant="outline">
+          <Button variant="outline" onClick={handleExport}>
             <Download className="h-4 w-4 mr-1" />
             Export
           </Button>
@@ -482,11 +455,11 @@ export default function DialerHistory() {
 
           <TabsContent value="analytics">
             <CallAnalytics
-              volumeData={mockVolumeData}
-              dispositionData={mockDispositionData}
-              durationData={mockDurationData}
-              heatmapData={mockHeatmapData}
-              stats={mockAnalyticsStats}
+              volumeData={analytics.volumeData}
+              dispositionData={analytics.dispositionData}
+              durationData={analytics.durationData}
+              heatmapData={analytics.heatmapData}
+              stats={analytics.stats}
             />
           </TabsContent>
         </Tabs>

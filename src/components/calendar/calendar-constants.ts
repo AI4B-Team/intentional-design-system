@@ -46,6 +46,7 @@ export function getUrgency(event: CalendarEvent): "low" | "medium" | "high" | "c
 
 // ─── Deep-link navigation ─────────────────────────────────
 export function getEventNavigation(event: CalendarEvent): string {
+  if (event.meta?.appointment) return `/appointments?appointment=${event.id}`;
   if (event.type === "followup" || event.isOverdue) {
     const params = new URLSearchParams();
     if (event.contactName) params.set("contact", event.contactName);
@@ -81,6 +82,7 @@ export function handleQuickAction(
   } else if (action === "reschedule") {
     onReschedule?.(event);
   } else if (action === "complete") {
+    if (event.meta?.appointment) { navigate(`/appointments?appointment=${event.id}&action=complete`); return; }
     const unifiedId = event.id.startsWith("ua-") ? event.id.slice(3) : null;
     if (unifiedId && completeAction) {
       completeAction.mutate(unifiedId);

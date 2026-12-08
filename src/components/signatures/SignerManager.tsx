@@ -4,323 +4,76 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  UserPlus,
-  GripVertical,
-  Trash2,
-  ArrowDownUp,
-  Users,
-  Mail,
-  Eye,
-  CheckCircle,
-  XCircle,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import {
-  Signer,
-  SigningOrder,
-  ReminderSettings,
-  ReminderFrequency,
-  SigningWorkflow,
-  createSigner,
-  signerStatusConfig,
-} from "@/types/signing-workflow";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { UserPlus, Trash2, ArrowDownUp, Users } from "lucide-react";
+import { toast } from "sonner";
+import { createRecipient, recipientColor, type DraftRecipient } from "./signing-draft";
 
 interface SignerManagerProps {
-  workflow: SigningWorkflow;
-  onWorkflowChange: (workflow: SigningWorkflow) => void;
-  /** If true, shows status badges (for detail view). Otherwise shows editable form (for send flow). */
-  readOnly?: boolean;
+  recipients: DraftRecipient[];
+  onRecipientsChange: (recipients: DraftRecipient[]) => void;
+  signingOrder: "sequential" | "parallel";
+  onSigningOrderChange: (order: "sequential" | "parallel") => void;
+  selfSignMode: "none" | "auto" | "manual";
+  onSelfSignModeChange: (mode: "none" | "auto" | "manual") => void;
+  senderName: string;
+  senderEmail: string;
 }
 
-export function SignerManager({ workflow, onWorkflowChange, readOnly = false }: SignerManagerProps) {
+export function SignerManager({ recipients, onRecipientsChange, signingOrder, onSigningOrderChange, selfSignMode, onSelfSignModeChange, senderName, senderEmail }: SignerManagerProps) {
   const [newName, setNewName] = React.useState("");
   const [newEmail, setNewEmail] = React.useState("");
+  const [newRole, setNewRole] = React.useState<DraftRecipient["role"]>("signer");
+  const nextOrder = Math.max(0, ...recipients.filter((item) => item.role !== "cc").map((item) => item.routing_order)) + 1;
 
-  const handleAddSigner = () => {
-    if (!newEmail.trim()) return;
-    const signer = createSigner(
-      newName.trim() || newEmail.split("@")[0],
-      newEmail.trim(),
-      workflow.signers.length + 1
-    );
-    onWorkflowChange({
-      ...workflow,
-      signers: [...workflow.signers, signer],
-    });
-    setNewName("");
-    setNewEmail("");
+  const addRecipient = () => {
+    const email = newEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast.error("Enter a valid email address");
+    if (recipients.some((item) => item.email.toLowerCase() === email)) return toast.error("That recipient is already included");
+    onRecipientsChange([...recipients, createRecipient(newName.trim() || email.split("@")[0], email, newRole === "cc" ? 1 : nextOrder, newRole)]);
+    setNewName(""); setNewEmail("");
+  };
+  const update = (id: string, values: Partial<DraftRecipient>) => onRecipientsChange(recipients.map((item) => item.id === id ? { ...item, ...values } : item));
+  const includeSender = (mode: "none" | "auto" | "manual") => {
+    onSelfSignModeChange(mode);
+    const withoutSender = recipients.filter((item) => !item.is_sender);
+    if (mode === "none") return onRecipientsChange(withoutSender);
+    const existing = recipients.find((item) => item.is_sender);
+    const sender = existing ?? { ...createRecipient(senderName || "Sender", senderEmail, 1), is_sender: true };
+    onRecipientsChange([...withoutSender, { ...sender, name: senderName || sender.name, email: senderEmail, role: "signer", routing_order: existing?.routing_order || 1 }]);
   };
 
-  const handleRemoveSigner = (id: string) => {
-    const updated = workflow.signers
-      .filter((s) => s.id !== id)
-      .map((s, i) => ({ ...s, order: i + 1 }));
-    onWorkflowChange({ ...workflow, signers: updated });
-  };
-
-  const handleRoleChange = (id: string, role: Signer["role"]) => {
-    onWorkflowChange({
-      ...workflow,
-      signers: workflow.signers.map((s) => (s.id === id ? { ...s, role } : s)),
-    });
-  };
-
-  const handleMoveUp = (index: number) => {
-    if (index === 0) return;
-    const signers = [...workflow.signers];
-    [signers[index - 1], signers[index]] = [signers[index], signers[index - 1]];
-    onWorkflowChange({
-      ...workflow,
-      signers: signers.map((s, i) => ({ ...s, order: i + 1 })),
-    });
-  };
-
-  const handleMoveDown = (index: number) => {
-    if (index >= workflow.signers.length - 1) return;
-    const signers = [...workflow.signers];
-    [signers[index], signers[index + 1]] = [signers[index + 1], signers[index]];
-    onWorkflowChange({
-      ...workflow,
-      signers: signers.map((s, i) => ({ ...s, order: i + 1 })),
-    });
-  };
-
-  return (
-    <div className="space-y-4">
-      {/* Signing Order Toggle */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <ArrowDownUp className="h-4 w-4 text-muted-foreground" />
-          <Label className="text-sm font-medium">Signing Order</Label>
-        </div>
-        {!readOnly && (
-          <div className="flex items-center gap-2">
-            <span className={cn("text-xs", workflow.signingOrder === "parallel" ? "text-brand font-medium" : "text-muted-foreground")}>
-              Parallel
-            </span>
-            <Switch
-              checked={workflow.signingOrder === "sequential"}
-              onCheckedChange={(checked) =>
-                onWorkflowChange({ ...workflow, signingOrder: checked ? "sequential" : "parallel" })
-              }
-            />
-            <span className={cn("text-xs", workflow.signingOrder === "sequential" ? "text-brand font-medium" : "text-muted-foreground")}>
-              Sequential
-            </span>
-          </div>
-        )}
-        {readOnly && (
-          <Badge variant="outline" className="text-xs capitalize">
-            {workflow.signingOrder}
-          </Badge>
-        )}
-      </div>
-
-      {/* Signers List */}
-      <div className="space-y-2">
-        {workflow.signers.map((signer, index) => {
-          const statusInfo = signerStatusConfig[signer.status];
-          return (
-            <div
-              key={signer.id}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border-subtle bg-surface-secondary"
-            >
-              {workflow.signingOrder === "sequential" && !readOnly && (
-                <div className="flex flex-col gap-0.5">
-                  <button
-                    className="p-0.5 hover:bg-muted rounded disabled:opacity-30"
-                    onClick={() => handleMoveUp(index)}
-                    disabled={index === 0}
-                  >
-                    <GripVertical className="h-3 w-3 text-muted-foreground rotate-180" />
-                  </button>
-                  <button
-                    className="p-0.5 hover:bg-muted rounded disabled:opacity-30"
-                    onClick={() => handleMoveDown(index)}
-                    disabled={index >= workflow.signers.length - 1}
-                  >
-                    <GripVertical className="h-3 w-3 text-muted-foreground" />
-                  </button>
-                </div>
-              )}
-
-              {workflow.signingOrder === "sequential" && (
-                <span className="w-5 h-5 rounded-full bg-brand/10 text-brand text-xs flex items-center justify-center font-semibold flex-shrink-0">
-                  {index + 1}
-                </span>
-              )}
-
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-foreground truncate">{signer.name}</p>
-                <p className="text-xs text-muted-foreground truncate">{signer.email}</p>
-              </div>
-
-              {!readOnly && (
-                <Select
-                  value={signer.role}
-                  onValueChange={(val) => handleRoleChange(signer.id, val as Signer["role"])}
-                >
-                  <SelectTrigger className="w-24 h-7 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="signer">Signer</SelectItem>
-                    <SelectItem value="cc">CC</SelectItem>
-                    <SelectItem value="approver">Approver</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-              {readOnly && (
-                <Badge variant="outline" className="text-[10px] capitalize h-5">
-                  {signer.role}
-                </Badge>
-              )}
-
-              <Badge variant="outline" className={cn("text-[10px] h-5", statusInfo.color)}>
-                {statusInfo.label}
-              </Badge>
-
-              {readOnly && signer.viewCount > 0 && (
-                <span className="text-xs text-muted-foreground flex items-center gap-0.5">
-                  <Eye className="h-3 w-3" /> {signer.viewCount}
-                </span>
-              )}
-
-              {!readOnly && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6 text-destructive hover:text-destructive"
-                  onClick={() => handleRemoveSigner(signer.id)}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </Button>
-              )}
-            </div>
-          );
-        })}
-
-        {workflow.signers.length === 0 && (
-          <div className="text-center py-4 text-sm text-muted-foreground">
-            <Users className="h-8 w-8 mx-auto mb-2 opacity-40" />
-            No signers added yet
-          </div>
-        )}
-      </div>
-
-      {/* Add Signer Form */}
-      {!readOnly && (
-        <div className="flex items-end gap-2">
-          <div className="flex-1 space-y-1">
-            <Label className="text-xs">Name</Label>
-            <Input
-              placeholder="Signer name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="h-8 text-sm"
-            />
-          </div>
-          <div className="flex-1 space-y-1">
-            <Label className="text-xs">Email *</Label>
-            <Input
-              placeholder="email@example.com"
-              type="email"
-              value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
-              className="h-8 text-sm"
-              onKeyDown={(e) => e.key === "Enter" && handleAddSigner()}
-            />
-          </div>
-          <Button size="sm" variant="outline" className="gap-1 h-8" onClick={handleAddSigner}>
-            <UserPlus className="h-3.5 w-3.5" />
-            Add
-          </Button>
-        </div>
-      )}
-
-      {/* Reminder Settings */}
-      {!readOnly && (
-        <div className="border-t border-border-subtle pt-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <Label className="text-sm font-medium">Auto Reminders</Label>
-            <Switch
-              checked={workflow.reminders.enabled}
-              onCheckedChange={(checked) =>
-                onWorkflowChange({
-                  ...workflow,
-                  reminders: { ...workflow.reminders, enabled: checked },
-                })
-              }
-            />
-          </div>
-
-          {workflow.reminders.enabled && (
-            <div className="flex items-center gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs">Frequency</Label>
-                <Select
-                  value={workflow.reminders.frequency}
-                  onValueChange={(val) =>
-                    onWorkflowChange({
-                      ...workflow,
-                      reminders: { ...workflow.reminders, frequency: val as ReminderFrequency },
-                    })
-                  }
-                >
-                  <SelectTrigger className="w-36 h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="daily">Daily</SelectItem>
-                    <SelectItem value="every_2_days">Every 2 days</SelectItem>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Max Reminders</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={workflow.reminders.maxReminders}
-                  onChange={(e) =>
-                    onWorkflowChange({
-                      ...workflow,
-                      reminders: { ...workflow.reminders, maxReminders: parseInt(e.target.value) || 5 },
-                    })
-                  }
-                  className="w-20 h-8 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Expires (days)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={365}
-                  value={workflow.expirationDays}
-                  onChange={(e) =>
-                    onWorkflowChange({
-                      ...workflow,
-                      expirationDays: parseInt(e.target.value) || 30,
-                    })
-                  }
-                  className="w-20 h-8 text-xs"
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+  return <div className="space-y-5">
+    <div className="flex items-center justify-between rounded-lg border border-border-subtle p-3">
+      <div className="flex items-center gap-2"><ArrowDownUp className="h-4 w-4 text-muted-foreground" /><div><Label>Signing Order</Label><p className="text-xs text-muted-foreground">Equal step numbers sign in parallel.</p></div></div>
+      <Select value={signingOrder} onValueChange={(value) => onSigningOrderChange(value as "sequential" | "parallel")}><SelectTrigger className="w-36"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="sequential">Sequential</SelectItem><SelectItem value="parallel">Fully Parallel</SelectItem></SelectContent></Select>
     </div>
-  );
+
+    <div className="rounded-lg border border-border-subtle p-4 space-y-3">
+      <div className="flex items-center justify-between"><div><Label>Include Me</Label><p className="text-xs text-muted-foreground">Add yourself as a signer on this envelope.</p></div><Switch checked={selfSignMode !== "none"} onCheckedChange={(checked) => includeSender(checked ? "manual" : "none")} /></div>
+      {selfSignMode !== "none" && <RadioGroup value={selfSignMode} onValueChange={(value) => includeSender(value as "auto" | "manual")} className="grid sm:grid-cols-2 gap-3">
+        <Label className="flex items-start gap-2 rounded-md border border-border-subtle p-3 cursor-pointer"><RadioGroupItem value="auto" className="mt-0.5" /><span><span className="block text-sm font-medium">Auto-Sign</span><span className="text-xs text-muted-foreground">Apply your saved signature when sending.</span></span></Label>
+        <Label className="flex items-start gap-2 rounded-md border border-border-subtle p-3 cursor-pointer"><RadioGroupItem value="manual" className="mt-0.5" /><span><span className="block text-sm font-medium">Sign In Order</span><span className="text-xs text-muted-foreground">Use your routing number and sign when it is your turn.</span></span></Label>
+      </RadioGroup>}
+    </div>
+
+    <div className="space-y-2">
+      {recipients.map((recipient) => <div key={recipient.id} className="grid grid-cols-[auto_1fr_auto] sm:grid-cols-[72px_1fr_120px_auto] items-center gap-2 rounded-lg border border-border-subtle bg-surface-secondary p-3">
+        <div className="space-y-1"><Label className="text-[10px]">Step</Label><Input type="number" min={1} max={1000} value={recipient.routing_order} disabled={recipient.role === "cc" || signingOrder === "parallel"} onChange={(event) => update(recipient.id, { routing_order: Math.max(1, Number(event.target.value) || 1) })} className="h-8" /></div>
+        <div className="min-w-0"><div className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full border ${recipientColor(recipients, recipient.id).badge}`} /><p className="text-sm font-medium truncate">{recipient.name}{recipient.is_sender ? " (You)" : ""}</p></div><p className="text-xs text-muted-foreground truncate">{recipient.email}</p></div>
+        <Select value={recipient.role} disabled={recipient.is_sender} onValueChange={(role) => update(recipient.id, { role: role as DraftRecipient["role"] })}><SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="signer">Signer</SelectItem><SelectItem value="cc">CC</SelectItem><SelectItem value="approver">Approver</SelectItem></SelectContent></Select>
+        <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => { if (recipient.is_sender) onSelfSignModeChange("none"); onRecipientsChange(recipients.filter((item) => item.id !== recipient.id)); }}><Trash2 className="h-4 w-4" /></Button>
+      </div>)}
+      {recipients.length === 0 && <div className="py-8 text-center text-sm text-muted-foreground"><Users className="mx-auto mb-2 h-8 w-8 opacity-40" />No recipients added yet</div>}
+    </div>
+
+    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_120px_auto] items-end gap-2 border-t border-border-subtle pt-4">
+      <div className="space-y-1"><Label className="text-xs">Name</Label><Input value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="Recipient name" /></div>
+      <div className="space-y-1"><Label className="text-xs">Email</Label><Input type="email" value={newEmail} onChange={(event) => setNewEmail(event.target.value)} placeholder="name@example.com" onKeyDown={(event) => event.key === "Enter" && addRecipient()} /></div>
+      <Select value={newRole} onValueChange={(value) => setNewRole(value as DraftRecipient["role"])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="signer">Signer</SelectItem><SelectItem value="cc">CC</SelectItem><SelectItem value="approver">Approver</SelectItem></SelectContent></Select>
+      <Button variant="outline" className="gap-2" onClick={addRecipient}><UserPlus className="h-4 w-4" /> Add</Button>
+    </div>
+    <p className="text-xs text-muted-foreground">CC recipients receive only the completed copy and never receive a signing link.</p>
+  </div>;
 }

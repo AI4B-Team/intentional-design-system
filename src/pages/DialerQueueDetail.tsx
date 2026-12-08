@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { useCallState } from "@/contexts/CallContext";
 import { AppLayout } from "@/components/layout";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
@@ -62,6 +63,19 @@ export default function DialerQueueDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showSettings, setShowSettings] = React.useState(false);
+  const callState = useCallState();
+
+  const { data: queueCalls = [] } = useQuery({
+    queryKey: ["queue-calls", id],
+    enabled: !!id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("calls")
+        .select("id, status, disposition, disposition_category, talk_time_seconds, created_at")
+        .eq("queue_id", id!).limit(2000);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
 
   const { data: queue, isLoading } = useQuery({
     queryKey: ["call-queue", id],
@@ -89,8 +103,10 @@ export default function DialerQueueDetail() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["call-queue", id] });
+      queryClient.invalidateQueries({ queryKey: ["call-queues"] });
       toast.success("Queue status updated");
     },
+    onError: (e: any) => toast.error(e?.message || "Couldn't update the queue"),
   });
 
   const deleteQueue = useMutation({
@@ -106,7 +122,10 @@ export default function DialerQueueDetail() {
   });
 
   const handleCallContact = (contact: any) => {
-    navigate(`/dialer?queue=${id}&contact=${contact.id}`);
+    callState.startCall({
+      id: contact.id, name: contact.contact_name || contact.phone_number, phone: contact.phone_number,
+      address: contact.property_address || undefined, propertyId: contact.property_id || undefined,
+    }, "quick");
   };
 
   const getStatusBadge = (status: string | null) => {
@@ -159,31 +178,56 @@ export default function DialerQueueDetail() {
   const progressPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
   const successRate = reached > 0 ? ((appointments / reached) * 100).toFixed(1) : "0";
 
-  // Mock analytics data
-  const mockOutcomes = [
-    { name: "Appointments", value: appointments, color: "hsl(var(--success))" },
-    { name: "Interested", value: 12, color: "hsl(var(--info))" },
-    { name: "Voicemail", value: 45, color: "hsl(var(--warning))" },
-    { name: "No Answer", value: 34, color: "hsl(var(--muted-foreground))" },
-    { name: "Not Interested", value: 67, color: "hsl(var(--destructive))" },
-    { name: "Other", value: 12, color: "hsl(var(--accent))" },
-  ];
-
-  const mockCallsByDay = [
-    { day: "Mon", calls: 23 },
-    { day: "Tue", calls: 45 },
-    { day: "Wed", calls: 32 },
-    { day: "Thu", calls: 41 },
-    { day: "Fri", calls: 28 },
-    { day: "Sat", calls: 12 },
-    { day: "Sun", calls: 0 },
-  ];
-
-  const mockStats = {
-    avgCallsToReach: 2.3,
-    avgTalkTime: 263,
+  const qCalls = queueCalls;
+  const bucket = (d: string | null, c: string | null) => {
+    const t = `${d || ""} ${c || ""}`.toLowerCase();
+    if (t.includes("appointment")) return "Appointments";
+    if (t.includes("interested") && !t.includes("not")) return "Interested";
+    if (t.includes("voicemail")) return "Voicemail";
+    if (t.includes("no answer") || t.includes("no-answer")) return "No Answer";
+    if (t.includes("not interested")) return "Not Interested";
+    return "Other";
+  };
+  const outcomeColors: Record<string, string> = {
+    Appointments: "hsl(var(--success))", Interested: "hsl(var(--info))", Voicemail: "hsl(var(--warning))",
+    "No Answer": "hsl(var(--muted-foreground))", "Not Interested": "hsl(var(--destructive))", Other: "hsl(var(--accent))",
+  };
+  const outcomeCounts: Record<string, number> = {};
+  qCalls.forEach((c) => { const k = bucket(c.disposition, c.status === "no-answer" ? "no-answer" : c.disposition_category); outcomeCounts[k] = (outcomeCounts[k] || 0) + 1; });
+  const outcomes = Object.entries(outcomeColors).map(([name, color]) => ({ name, value: outcomeCounts[name] || 0, color })).filter((o) => o.value > 0);
+  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const byDay = [0, 0, 0, 0, 0, 0, 0];
+  const byDayHour: Record<string, number> = {};
+  qCalls.forEach((c) => {
+    if (!c.created_at) return;
+    const d = new Date(c.created_at);
+    byDay[d.getDay()]++;
+    if ((c.talk_time_seconds ?? 0) > 0) { const k = `${dayNames[d.getDay()]} ${d.getHours()}`; byDayHour[k] = (byDayHour[k] || 0) + 1; }
+  });
+  const callsByDay = [1, 2, 3, 4, 5, 6, 0].map((i) => ({ day: dayNames[i], calls: byDay[i] }));
+  const connected = qCalls.filter((c) => (c.talk_time_seconds ?? 0) > 0);
+  const best = Object.entries(byDayHour).sort((a, b) => b[1] - a[1])[0];
+  const fmtHour = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? "AM" : "PM"}`;
+  const stats = {
+    avgCallsToReach: connected.length ? qCalls.length / connected.length : 0,
+    avgTalkTime: connected.length ? Math.round(connected.reduce((s, c) => s + (c.talk_time_seconds ?? 0), 0) / connected.length) : 0,
     conversionRate: parseFloat(successRate),
-    bestTime: "Tuesday 2-4 PM",
+    bestTime: best ? `${best[0].split(" ")[0]} ${fmtHour(Number(best[0].split(" ")[1]))}` : "Not enough data",
+  };
+
+  const startQueue = async () => {
+    const { data, error } = await supabase.from("call_queue_contacts")
+      .select("id, contact_name, phone_number, property_address, property_id, status")
+      .eq("queue_id", id!).in("status", ["pending", "callback"]).order("position").limit(500);
+    if (error) { toast.error(error.message); return; }
+    if (!data?.length) { toast.info("No pending contacts in this queue"); return; }
+    callState.setDialerQueue(data.map((c) => ({
+      id: c.id, name: c.contact_name || c.phone_number, phone: c.phone_number,
+      address: c.property_address || undefined, propertyId: c.property_id || undefined, campaignName: queue.name,
+    })));
+    if (queue.status !== "active") updateStatus.mutate("active");
+    toast.success(`${data.length} contacts loaded into the dialer`);
+    navigate("/communications?view=dialer");
   };
 
   return (
@@ -203,7 +247,7 @@ export default function DialerQueueDetail() {
             ) : (
               <Button
                 variant="primary"
-                onClick={() => navigate(`/dialer?queue=${id}`)}
+                onClick={startQueue}
               >
                 <Play className="h-4 w-4 mr-1" />
                 Start Calling
@@ -341,9 +385,9 @@ export default function DialerQueueDetail() {
           <TabsContent value="analytics">
             <QueueAnalytics
               queueId={id!}
-              outcomes={mockOutcomes}
-              callsByDay={mockCallsByDay}
-              stats={mockStats}
+              outcomes={outcomes}
+              callsByDay={callsByDay}
+              stats={stats}
             />
           </TabsContent>
         </Tabs>

@@ -1,540 +1,158 @@
-import React, { useState } from "react";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  TrendingUp,
-  Plus,
-  RefreshCw,
-  FileText,
-  Printer,
-  Share2,
-  Download,
-  MapPin,
-  X,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { TrendingUp, RefreshCw, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { CompMap } from "./CompMap";
+import { useSubjectComps, type RealComp } from "@/hooks/useDealData";
+import { arvFromComps } from "@/lib/dealMatching";
+import { pullSoldComps, saveCompSearch, storeCompsForProperty } from "@/lib/attomComps";
+import { fmtMoney, fmtNum } from "@/hooks/useMarketplaceDeals";
 
-interface Comp {
-  id: string;
-  address: string;
-  city: string;
-  state: string;
-  beds: number;
-  baths: number;
-  sqft: number;
-  salePrice: number;
-  saleDate: string;
-  distanceMiles: number;
-  pricePerSqft: number;
-  similarity: number;
-  isSelected: boolean;
-  quality: "excellent" | "good";
-  saleType: string;
-  latitude?: number;
-  longitude?: number;
-}
-
-interface SubjectProperty {
+export interface CompsSubject {
+  propertyId: string | null;
   address: string;
   city: string;
   state: string;
   zip: string;
-  beds: number;
-  baths: number;
-  sqft: number;
-  price: number;
-  arv: number;
-  latitude?: number;
-  longitude?: number;
+  beds: number | null;
+  baths: number | null;
+  sqft: number | null;
+  price: number | null;
+  arv: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
-interface ComparableSalesSectionProps {
-  subjectProperty: SubjectProperty;
-  retailComps: Comp[];
-  investorComps: Comp[];
-  onAddComp?: () => void;
-  onRefreshComps?: () => void;
-  onRemoveComp?: (id: string) => void;
-  onGenerateReport?: (selectedIds: string[]) => void;
-}
+const INVESTOR = /reo|bank|foreclos|short|auction|distress/i;
 
-export function ComparableSalesSection({
-  subjectProperty,
-  retailComps,
-  investorComps,
-  onAddComp,
-  onRefreshComps,
-  onRemoveComp,
-  onGenerateReport,
-}: ComparableSalesSectionProps) {
+/** Sold comps for a property, from stored comp rows (pulled from ATTOM). ARV only from selected real comps. */
+export function ComparableSalesSection({ subjectProperty }: { subjectProperty: CompsSubject }) {
+  const s = subjectProperty;
+  const qc = useQueryClient();
+  const { data: comps = [], isLoading } = useSubjectComps(s.propertyId, { sqft: s.sqft, beds: s.beds, baths: s.baths });
   const [compType, setCompType] = useState<"retail" | "investor">("retail");
-  const [selectedComps, setSelectedComps] = useState<Set<string>>(new Set());
-  const [showMap, setShowMap] = useState(true);
-  
-  // Filter states
-  const [timeframe, setTimeframe] = useState("6");
-  const [radius, setRadius] = useState("1");
-  const [bedsFilter, setBedsFilter] = useState("any");
-  const [bathsFilter, setBathsFilter] = useState("any");
-  const [sqftFilter, setSqftFilter] = useState("any");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pulling, setPulling] = useState(false);
+  const [notConfigured, setNotConfigured] = useState(false);
 
-  const comps = compType === "retail" ? retailComps : investorComps;
+  const shown = useMemo(
+    () => comps.filter((c) => (compType === "investor" ? INVESTOR.test(c.saleType) : !INVESTOR.test(c.saleType))),
+    [comps, compType],
+  );
+  const chosen = shown.filter((c) => selected.has(c.id));
+  const arv = arvFromComps({ sqft: s.sqft }, (chosen.length ? chosen : []).map((c) => ({ salePrice: c.salePrice, sqft: c.sqft })));
 
-  // Generate mock coordinates around subject property for demo
-  const subjectLat = subjectProperty.latitude || 33.4484;
-  const subjectLng = subjectProperty.longitude || -112.074;
-
-  const compsWithCoords = comps.map((comp, idx) => ({
-    ...comp,
-    latitude: comp.latitude || subjectLat + (Math.random() - 0.5) * 0.02,
-    longitude: comp.longitude || subjectLng + (Math.random() - 0.5) * 0.02,
-  }));
-
-  const handleToggleComp = (id: string) => {
-    setSelectedComps((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const handleSelectAll = () => {
-    if (selectedComps.size === comps.length) {
-      setSelectedComps(new Set());
-    } else {
-      setSelectedComps(new Set(comps.map((c) => c.id)));
+  const pull = async () => {
+    if (!s.propertyId) return;
+    setPulling(true);
+    try {
+      const r = await pullSoldComps({ latitude: s.latitude, longitude: s.longitude, postalcode: s.zip || null });
+      if (r.status === "not_configured") { setNotConfigured(true); return; }
+      if (r.status === "error") { toast.error(`Couldn't pull comps: ${r.message}`); return; }
+      const added = await storeCompsForProperty(s.propertyId, r.comps);
+      await saveCompSearch({ subjectPropertyId: s.propertyId, address: s.address, city: s.city, state: s.state, zip: s.zip, params: { source: "attom" }, comps: r.comps });
+      qc.invalidateQueries({ queryKey: ["subject-comps"] });
+      toast(r.comps.length ? `${added} new comps saved (${r.comps.length} found)` : "No comps found nearby");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save comps");
+    } finally {
+      setPulling(false);
     }
   };
 
-  const handleGenerateReport = () => {
-    if (onGenerateReport) {
-      onGenerateReport(Array.from(selectedComps));
-    }
-  };
-
-  const avgCompPrice = comps.length > 0
-    ? Math.round(comps.reduce((sum, c) => sum + c.salePrice, 0) / comps.length)
-    : 0;
-
-  const avgPricePerSqft = comps.length > 0
-    ? Math.round(comps.reduce((sum, c) => sum + c.pricePerSqft, 0) / comps.length)
-    : 0;
-
-  const avgSimilarity = comps.length > 0
-    ? Math.round(comps.reduce((sum, c) => sum + c.similarity, 0) / comps.length)
-    : 0;
-
-  const avgDistance = comps.length > 0
-    ? (comps.reduce((sum, c) => sum + c.distanceMiles, 0) / comps.length).toFixed(1)
-    : "0";
-
-  // Calculate avg % of ARV for investor comps
-  const avgPercentOfArv = comps.length > 0 && subjectProperty.arv > 0
-    ? Math.round((avgCompPrice / subjectProperty.arv) * 100)
-    : 0;
+  const mapped = shown.filter((c) => c.lat != null && c.lng != null);
 
   return (
-    <Card className="p-6">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
+    <Card className="p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <TrendingUp className="h-5 w-5 text-primary" />
           <h2 className="text-lg font-semibold">Comparable Sales</h2>
-          {/* Comp Type Toggle */}
           <div className="flex items-center gap-1 ml-2 bg-muted rounded-lg p-0.5">
-            <button
-              onClick={() => setCompType("retail")}
-              className={cn(
-                "px-3 py-1 text-xs font-medium rounded-md transition-colors",
-                compType === "retail"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              Retail Comps
-            </button>
-            <button
-              onClick={() => setCompType("investor")}
-              className={cn(
-                "px-3 py-1 text-xs font-medium rounded-md transition-colors",
-                compType === "investor"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              Investor Comps
-            </button>
+            {(["retail", "investor"] as const).map((t) => (
+              <button key={t} onClick={() => setCompType(t)} className={`px-3 py-1 text-xs font-medium rounded-md ${compType === t ? "bg-background shadow-sm" : "text-muted-foreground"}`}>
+                {t === "retail" ? "Retail Comps" : "Investor Comps"}
+              </button>
+            ))}
           </div>
         </div>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={pull} disabled={pulling || !s.propertyId} title={!s.propertyId ? "Link this deal to a property to pull comps" : undefined}>
+          {pulling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          Pull Comps
+        </Button>
+      </div>
 
-        {/* Action Buttons - Far Right */}
-        <div className="flex items-center gap-1">
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="outline" size="sm" className="h-7 text-xs whitespace-nowrap" onClick={onAddComp}>
-                  Add Comp
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Add A Custom Comparable</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onRefreshComps}>
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Refresh Comps</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowMap(!showMap)}>
-                  <MapPin className="h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{showMap ? "Hide Map" : "Show Map"}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+      {notConfigured && (
+        <div className="rounded-lg border p-4 text-sm flex items-center justify-between gap-3">
+          <span>Connect ATTOM to pull comps.</span>
+          <Button asChild size="sm"><Link to="/settings/integrations">Open Integrations</Link></Button>
         </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Stat label="ARV From Selected" value={arv ? fmtMoney(arv.arv) : "—"} />
+        <Stat label="Avg. $/SqFt" value={arv?.avgPricePerSqft ? `$${arv.avgPricePerSqft}` : "—"} />
+        <Stat label="Avg. Sale Price" value={arv ? fmtMoney(arv.avgSalePrice) : "—"} />
+        <Stat label="Comps Selected" value={`${chosen.length} / ${shown.length}`} />
       </div>
 
-      {/* Summary Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        {compType === "investor" ? (
-          <>
-            <div className="text-center p-4 bg-surface-secondary rounded-lg">
-              <p className="text-2xl font-bold text-primary">${avgCompPrice.toLocaleString()}</p>
-              <p className="text-sm text-muted-foreground">Avg. Purchase Price</p>
-            </div>
-            <div className="text-center p-4 bg-surface-secondary rounded-lg">
-              <p className="text-2xl font-bold">{avgPercentOfArv}%</p>
-              <p className="text-sm text-muted-foreground">Avg. % of ARV</p>
-            </div>
-            <div className="text-center p-4 bg-surface-secondary rounded-lg">
-              <p className="text-2xl font-bold">${avgPricePerSqft}</p>
-              <p className="text-sm text-muted-foreground">Avg. $/SqFt</p>
-            </div>
-            <div className="text-center p-4 bg-surface-secondary rounded-lg">
-              <p className="text-2xl font-bold">{avgDistance} mi</p>
-              <p className="text-sm text-muted-foreground">Avg. Distance</p>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="text-center p-4 bg-surface-secondary rounded-lg">
-              <p className="text-2xl font-bold text-primary">${subjectProperty.arv.toLocaleString()}</p>
-              <p className="text-sm text-muted-foreground">ARV</p>
-            </div>
-            <div className="text-center p-4 bg-surface-secondary rounded-lg">
-              <p className="text-2xl font-bold">${avgPricePerSqft}</p>
-              <p className="text-sm text-muted-foreground">Avg. $/SqFt</p>
-            </div>
-            <div className="text-center p-4 bg-surface-secondary rounded-lg">
-              <p className="text-2xl font-bold">{avgSimilarity}%</p>
-              <p className="text-sm text-muted-foreground">Avg. Similarity</p>
-            </div>
-            <div className="text-center p-4 bg-surface-secondary rounded-lg">
-              <p className="text-2xl font-bold">{avgDistance} mi</p>
-              <p className="text-sm text-muted-foreground">Avg. Distance</p>
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Filter Controls */}
-      <div className="flex items-center justify-center gap-4 mb-4 pb-4 border-b">
-        <div className="flex items-center gap-3">
-          {/* Filters */}
-          <Select value={timeframe} onValueChange={setTimeframe}>
-            <SelectTrigger className="min-w-[130px] h-8 bg-background text-xs gap-1 px-3">
-              <span className="text-muted-foreground">Timeline:</span>
-              <SelectValue placeholder="6 Mo" />
-            </SelectTrigger>
-            <SelectContent className="bg-background z-[100]">
-              <SelectItem value="3" className="text-xs">3 Mo</SelectItem>
-              <SelectItem value="6" className="text-xs">6 Mo</SelectItem>
-              <SelectItem value="12" className="text-xs">12 Mo</SelectItem>
-              <SelectItem value="24" className="text-xs">24 Mo</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={radius} onValueChange={setRadius}>
-            <SelectTrigger className="min-w-[130px] h-8 bg-background text-xs gap-1 px-3">
-              <span className="text-muted-foreground">Radius:</span>
-              <SelectValue placeholder="1 Mi" />
-            </SelectTrigger>
-            <SelectContent className="bg-background z-[100]">
-              <SelectItem value="0.25" className="text-xs">0.25 Mi</SelectItem>
-              <SelectItem value="0.5" className="text-xs">0.5 Mi</SelectItem>
-              <SelectItem value="1" className="text-xs">1 Mi</SelectItem>
-              <SelectItem value="2" className="text-xs">2 Mi</SelectItem>
-              <SelectItem value="5" className="text-xs">5 Mi</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={bedsFilter} onValueChange={setBedsFilter}>
-            <SelectTrigger className="min-w-[110px] h-8 bg-background text-xs gap-1 px-3">
-              <span className="text-muted-foreground">Beds:</span>
-              <SelectValue placeholder="Any" />
-            </SelectTrigger>
-            <SelectContent className="bg-background z-[100]">
-              <SelectItem value="any" className="text-xs">Any</SelectItem>
-              <SelectItem value="1-2" className="text-xs">1-2</SelectItem>
-              <SelectItem value="1-3" className="text-xs">1-3</SelectItem>
-              <SelectItem value="2-4" className="text-xs">2-4</SelectItem>
-              <SelectItem value="3-5" className="text-xs">3-5</SelectItem>
-              <SelectItem value="4+" className="text-xs">4+</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={bathsFilter} onValueChange={setBathsFilter}>
-            <SelectTrigger className="min-w-[110px] h-8 bg-background text-xs gap-1 px-3">
-              <span className="text-muted-foreground">Baths:</span>
-              <SelectValue placeholder="Any" />
-            </SelectTrigger>
-            <SelectContent className="bg-background z-[100]">
-              <SelectItem value="any" className="text-xs">Any</SelectItem>
-              <SelectItem value="1-2" className="text-xs">1-2</SelectItem>
-              <SelectItem value="2-3" className="text-xs">2-3</SelectItem>
-              <SelectItem value="3+" className="text-xs">3+</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={sqftFilter} onValueChange={setSqftFilter}>
-            <SelectTrigger className="min-w-[110px] h-8 bg-background text-xs gap-1 px-3">
-              <span className="text-muted-foreground">SqFt:</span>
-              <SelectValue placeholder="Any" />
-            </SelectTrigger>
-            <SelectContent className="bg-background z-[100]">
-              <SelectItem value="any" className="text-xs">Any</SelectItem>
-              <SelectItem value="0-1000" className="text-xs">0-1k</SelectItem>
-              <SelectItem value="1000-1500" className="text-xs">1-1.5k</SelectItem>
-              <SelectItem value="1500-2000" className="text-xs">1.5-2k</SelectItem>
-              <SelectItem value="2000-3000" className="text-xs">2-3k</SelectItem>
-              <SelectItem value="3000+" className="text-xs">3k+</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-
-      {showMap && (
-        <div className="mb-4">
+      {s.latitude != null && s.longitude != null && mapped.length > 0 && (
+        <div className="h-[260px] rounded-lg overflow-hidden">
           <CompMap
-            subjectLat={subjectLat}
-            subjectLng={subjectLng}
-            subjectAddress={subjectProperty.address}
-            subjectPrice={subjectProperty.price}
-            comps={compsWithCoords.map((c) => ({
-              id: c.id,
-              address: c.address,
-              beds: c.beds,
-              baths: c.baths,
-              sqft: c.sqft,
-              salePrice: c.salePrice,
-              distanceMiles: c.distanceMiles,
-              quality: c.quality,
-              latitude: c.latitude!,
-              longitude: c.longitude!,
-            }))}
+            subjectLat={s.latitude}
+            subjectLng={s.longitude}
+            subjectAddress={s.address}
+            subjectPrice={s.price ?? 0}
+            comps={mapped.map((c) => ({ id: c.id, address: c.address, beds: c.beds ?? 0, baths: c.baths ?? 0, sqft: c.sqft ?? 0, salePrice: c.salePrice ?? 0, distanceMiles: c.distanceMiles ?? 0, quality: c.quality, latitude: c.lat!, longitude: c.lng! }))}
           />
         </div>
       )}
 
-      {/* Comp List Header with Select All */}
-      <div className="flex items-center justify-between mb-3 px-1">
-        <div className="flex items-center gap-3">
-          <Checkbox
-            checked={selectedComps.size === comps.length && comps.length > 0}
-            onCheckedChange={handleSelectAll}
-          />
-          <span className="text-xs text-muted-foreground uppercase tracking-wide font-medium">
-            Select All
-          </span>
-          {selectedComps.size > 0 && (
-            <Badge variant="secondary" className="text-xs">
-              {selectedComps.size} Selected
-            </Badge>
-          )}
+      {isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading comps…</p>
+      ) : shown.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-6 text-center">
+          No comps found{s.propertyId ? ". Use Pull Comps to fetch recorded sales." : " — this deal isn't linked to a property yet."}
+        </p>
+      ) : (
+        <div className="divide-y">
+          {shown.map((c) => <CompRow key={c.id} c={c} checked={selected.has(c.id)} onToggle={() => setSelected((p) => { const n = new Set(p); n.has(c.id) ? n.delete(c.id) : n.add(c.id); return n; })} />)}
         </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="secondary">{comps.length} Comps</Badge>
-          {/* Selection Actions - appear to the right of X Comps badge */}
-          {selectedComps.size > 0 && (
-            <>
-              <Button variant="secondary" size="sm" className="h-7 text-xs" onClick={handleGenerateReport}>
-                <FileText className="h-3 w-3 mr-1" />
-                Create Report
-              </Button>
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-7 w-7">
-                      <Printer className="h-3.5 w-3.5" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Print Report</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-7 w-7">
-                      <Share2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Share Report</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-7 w-7">
-                      <Download className="h-3.5 w-3.5" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Download PDF</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Comp List */}
-      <div className="space-y-3">
-        {comps.map((comp, idx) => (
-          <div
-            key={comp.id}
-            className={cn(
-              "flex items-center gap-3 p-3 rounded-lg border-2 transition-all cursor-pointer",
-              selectedComps.has(comp.id)
-                ? "border-primary bg-primary/5 ring-1 ring-primary/20"
-                : comp.quality === "excellent"
-                ? "border-success/30 bg-success/5 hover:border-success/50"
-                : "border-warning/30 bg-warning/5 hover:border-warning/50"
-            )}
-            onClick={() => handleToggleComp(comp.id)}
-          >
-            <Checkbox
-              checked={selectedComps.has(comp.id)}
-              onCheckedChange={() => handleToggleComp(comp.id)}
-              onClick={(e) => e.stopPropagation()}
-            />
-
-            {/* Comp Number */}
-            <div className={cn(
-              "flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold text-white",
-              comp.quality === "excellent" ? "bg-success" : "bg-warning"
-            )}>
-              {idx + 1}
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 mb-1">
-                <p className="font-medium text-sm truncate">{comp.address}</p>
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    "text-xs shrink-0",
-                    comp.quality === "excellent"
-                      ? "border-success text-success bg-success/10"
-                      : "border-warning text-warning bg-warning/10"
-                  )}
-                >
-                  {comp.similarity}% Match
-                </Badge>
-                {comp.saleType !== "Standard" && (
-                  <Badge variant="secondary" className="text-xs shrink-0">
-                    {comp.saleType}
-                  </Badge>
-                )}
-              </div>
-              <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                <span>{comp.beds} bd • {comp.baths} ba • {comp.sqft.toLocaleString()} sqft</span>
-                <span>{comp.distanceMiles} mi away</span>
-                <span>Sold {new Date(comp.saleDate).toLocaleDateString()}</span>
-              </div>
-            </div>
-
-            <div className="text-right shrink-0">
-              <p className="font-bold text-lg">${comp.salePrice.toLocaleString()}</p>
-              <p className="text-xs text-muted-foreground">${comp.pricePerSqft}/sqft</p>
-            </div>
-
-            {onRemoveComp && (
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemoveComp(comp.id);
-                      }}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Remove Comp</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {/* Footer Summary */}
-      <div className="flex items-center justify-between mt-4 pt-4 border-t">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded-full bg-success" />
-            <span className="text-xs text-muted-foreground">Excellent Match (90%+)</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <div className="w-3 h-3 rounded-full bg-warning" />
-            <span className="text-xs text-muted-foreground">Good Match (70-89%)</span>
-          </div>
-        </div>
-        <div className="flex items-center gap-4">
-          <p className="text-sm">
-            <span className="text-muted-foreground">Avg Price:</span>{" "}
-            <span className="font-semibold">${avgCompPrice.toLocaleString()}</span>
-          </p>
-          <p className="text-sm">
-            <span className="text-muted-foreground">Avg $/sqft:</span>{" "}
-            <span className="font-semibold">${avgPricePerSqft}</span>
-          </p>
-        </div>
-      </div>
+      )}
+      {arv && <p className="text-xs text-muted-foreground">ARV = average sold {arv.method === "price_per_sqft" ? "$/sqft × subject sqft" : "price"} across {arv.count} selected comps.</p>}
     </Card>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="text-center p-4 bg-surface-secondary rounded-lg">
+      <p className="text-2xl font-bold tabular-nums">{value}</p>
+      <p className="text-sm text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+function CompRow({ c, checked, onToggle }: { c: RealComp; checked: boolean; onToggle: () => void }) {
+  return (
+    <label className="flex items-center gap-3 py-3 cursor-pointer">
+      <Checkbox checked={checked} onCheckedChange={onToggle} />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium truncate">{c.address}</p>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {fmtNum(c.beds)} bd • {fmtNum(c.baths)} ba • {fmtNum(c.sqft)} sqft • {c.distanceMiles != null ? `${c.distanceMiles} mi` : "—"} • {c.saleDate ? new Date(c.saleDate).toLocaleDateString() : "—"}
+        </p>
+      </div>
+      {c.similarity != null && <Badge variant="outline">{c.similarity}% Match</Badge>}
+      <div className="text-right">
+        <p className="font-bold tabular-nums">{fmtMoney(c.salePrice)}</p>
+        <p className="text-xs text-muted-foreground tabular-nums">{c.pricePerSqft ? `$${c.pricePerSqft}/sqft` : "—"}</p>
+      </div>
+    </label>
   );
 }

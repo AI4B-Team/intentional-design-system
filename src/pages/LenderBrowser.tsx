@@ -1,5 +1,7 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { DashboardLayout, PageHeader } from "@/components/layout";
 import {
   LenderFiltersPanel,
@@ -20,89 +22,21 @@ import {
 import { Search, Grid3X3, List, SlidersHorizontal } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 
-// Sample lender data
-const sampleLenders: Lender[] = [
-  {
-    id: "1",
-    name: "Capital Partners Fund",
-    type: "Fix & Flip",
-    rating: 4.9,
-    reviewCount: 127,
-    rateRange: { min: 9.5, max: 12.5 },
-    maxLTV: 90,
-    fundingTime: "3-5 days",
-    minLoan: 50000,
-    maxLoan: 5000000,
-    states: ["TX", "FL", "GA", "NC"],
-    featured: true,
-  },
-  {
-    id: "2",
-    name: "Bridge Funding LLC",
-    type: "Bridge",
-    rating: 4.7,
-    reviewCount: 89,
-    rateRange: { min: 10.0, max: 14.0 },
-    maxLTV: 85,
-    fundingTime: "24-48 hrs",
-    minLoan: 25000,
-    maxLoan: 2000000,
-    states: ["TX", "CA", "AZ"],
-  },
-  {
-    id: "3",
-    name: "DSCR Capital",
-    type: "DSCR",
-    rating: 4.8,
-    reviewCount: 156,
-    rateRange: { min: 7.5, max: 9.5 },
-    maxLTV: 80,
-    fundingTime: "2 weeks",
-    minLoan: 100000,
-    maxLoan: 3000000,
-    states: ["TX", "FL", "GA"],
-  },
-  {
-    id: "4",
-    name: "Quick Close Capital",
-    type: "Transactional",
-    rating: 4.6,
-    reviewCount: 67,
-    rateRange: { min: 2.0, max: 3.5 },
-    maxLTV: 100,
-    fundingTime: "Same day",
-    minLoan: 10000,
-    maxLoan: 1000000,
-    states: ["TX", "FL", "CA", "NY"],
-    featured: true,
-  },
-  {
-    id: "5",
-    name: "Rehab Finance Corp",
-    type: "Fix & Flip",
-    rating: 4.5,
-    reviewCount: 203,
-    rateRange: { min: 10.5, max: 13.0 },
-    maxLTV: 85,
-    fundingTime: "5-7 days",
-    minLoan: 75000,
-    maxLoan: 4000000,
-    states: ["TX", "CA", "FL"],
-  },
-  {
-    id: "6",
-    name: "EMD Pro Funding",
-    type: "EMD",
-    rating: 4.8,
-    reviewCount: 45,
-    rateRange: { min: 1.5, max: 2.5 },
-    maxLTV: 100,
-    fundingTime: "24 hrs",
-    minLoan: 5000,
-    maxLoan: 100000,
-    states: ["TX", "FL", "GA", "NC", "SC"],
-  },
-];
+const mapLender = (r: any): Lender => ({
+  id: r.id,
+  name: r.company || r.name,
+  logo: r.logo_url || undefined,
+  type: r.lender_type,
+  rating: null,
+  reviewCount: null,
+  rateRange: { min: r.rate_range_min, max: r.rate_range_max },
+  maxLTV: r.max_ltv,
+  fundingTime: r.typical_funding_days != null ? `${r.typical_funding_days} days` : null,
+  minLoan: r.min_loan_amount,
+  maxLoan: r.max_loan_amount,
+  states: r.states_served || [],
+  fundingDays: r.typical_funding_days,
+} as Lender & { fundingDays: number | null });
 
 const defaultFilters: LenderFilters = {
   loanTypes: [],
@@ -117,11 +51,20 @@ export default function LenderBrowser() {
   const navigate = useNavigate();
   const [filters, setFilters] = React.useState<LenderFilters>(defaultFilters);
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [sortBy, setSortBy] = React.useState("featured");
+  const [sortBy, setSortBy] = React.useState("name");
   const [viewMode, setViewMode] = React.useState<"grid" | "list">("grid");
 
+  const { data: lenders = [], isLoading } = useQuery({
+    queryKey: ["marketplace-lenders-browse"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("marketplace_lenders").select("*").eq("is_active", true);
+      if (error) throw error;
+      return (data || []).map(mapLender);
+    },
+  });
+
   const filteredLenders = React.useMemo(() => {
-    return sampleLenders
+    return lenders
       .filter((lender) => {
         // Search
         if (searchQuery && !lender.name.toLowerCase().includes(searchQuery.toLowerCase())) {
@@ -135,26 +78,30 @@ export default function LenderBrowser() {
           }
         }
         // Amount range
-        if (lender.maxLoan < filters.minAmount || lender.minLoan > filters.maxAmount) {
+        if ((lender.maxLoan != null && lender.maxLoan < filters.minAmount) || (lender.minLoan != null && lender.minLoan > filters.maxAmount)) {
           return false;
         }
         // Max LTV
-        if (filters.maxLTV < 100 && lender.maxLTV < filters.maxLTV) {
+        if (filters.maxLTV < 100 && lender.maxLTV != null && lender.maxLTV < filters.maxLTV) {
+          return false;
+        }
+        // Funding speed
+        if (filters.fundingSpeed.length > 0) {
+          const maxDays = Math.max(...filters.fundingSpeed.map((f) => ({ "same-day": 0, "1-3-days": 3, "1-week": 7, "2-weeks": 14 } as Record<string, number>)[f] ?? 9999));
+          const days = (lender as any).fundingDays;
+          if (days == null || days > maxDays) return false;
+        }
+        // State
+        if (filters.state && filters.state !== "All States" && lender.states.length > 0 && !lender.states.includes(filters.state)) {
           return false;
         }
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === "featured") {
-          if (a.featured && !b.featured) return -1;
-          if (!a.featured && b.featured) return 1;
-          return b.rating - a.rating;
-        }
-        if (sortBy === "rating") return b.rating - a.rating;
-        if (sortBy === "reviews") return b.reviewCount - a.reviewCount;
-        return 0;
+        if (sortBy === "funding") return ((a as any).fundingDays ?? 9999) - ((b as any).fundingDays ?? 9999);
+        return a.name.localeCompare(b.name);
       });
-  }, [filters, searchQuery, sortBy]);
+  }, [lenders, filters, searchQuery, sortBy]);
 
   const handleViewDetails = (id: string) => {
     navigate(`/capital/lenders?lender=${id}`);
@@ -234,9 +181,8 @@ export default function LenderBrowser() {
                   <SelectValue placeholder="Sort by" />
                 </SelectTrigger>
                 <SelectContent className="bg-card">
-                  <SelectItem value="featured">Featured</SelectItem>
-                  <SelectItem value="rating">Highest Rated</SelectItem>
-                  <SelectItem value="reviews">Most Reviews</SelectItem>
+                  <SelectItem value="name">Name</SelectItem>
+                  <SelectItem value="funding">Fastest Funding</SelectItem>
                 </SelectContent>
               </Select>
               <div className="flex border border-border rounded-small">
@@ -315,7 +261,12 @@ export default function LenderBrowser() {
           </div>
 
           {/* Empty State */}
-          {filteredLenders.length === 0 && (
+          {!isLoading && lenders.length === 0 && (
+            <div className="text-center py-16">
+              <p className="text-body text-content-secondary">No lenders listed yet</p>
+            </div>
+          )}
+          {lenders.length > 0 && filteredLenders.length === 0 && (
             <div className="text-center py-16">
               <p className="text-body text-content-secondary mb-4">
                 No lenders match your criteria

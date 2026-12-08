@@ -1,3 +1,4 @@
+import { ComingSoon } from "@/components/shared/ComingSoon";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
@@ -10,13 +11,13 @@ export interface Lender {
   name: string;
   logo?: string;
   type: string;
-  rating: number;
-  reviewCount: number;
-  rateRange: { min: number; max: number };
-  maxLTV: number;
-  fundingTime: string;
-  minLoan: number;
-  maxLoan: number;
+  rating?: number | null;
+  reviewCount?: number | null;
+  rateRange: { min: number | null; max: number | null };
+  maxLTV: number | null;
+  fundingTime: string | null;
+  minLoan: number | null;
+  maxLoan: number | null;
   states: string[];
   featured?: boolean;
 }
@@ -29,7 +30,8 @@ interface LenderCardProps {
   style?: React.CSSProperties;
 }
 
-function formatAmount(amount: number): string {
+function formatAmount(amount: number | null): string {
+  if (amount == null) return "—";
   if (amount >= 1000000) return `$${(amount / 1000000).toFixed(1)}M`;
   if (amount >= 1000) return `$${(amount / 1000).toFixed(0)}K`;
   return `$${amount}`;
@@ -84,12 +86,14 @@ export function LenderCard({
               </Badge>
             </div>
 
-            {/* Rating */}
+            {/* Rating (only when real reviews exist) */}
+            {lender.rating != null && (
             <div className="flex items-center gap-1">
               <Star className="h-4 w-4 fill-warning text-warning" />
               <span className="text-small font-medium text-content">{lender.rating.toFixed(1)}</span>
-              <span className="text-small text-content-tertiary">({lender.reviewCount} reviews)</span>
+              <span className="text-small text-content-tertiary">({lender.reviewCount ?? 0} reviews)</span>
             </div>
+            )}
           </div>
         </div>
 
@@ -101,7 +105,7 @@ export function LenderCard({
               Rate
             </div>
             <div className="text-small font-semibold text-content">
-              {lender.rateRange.min}% - {lender.rateRange.max}%
+              {lender.rateRange.min == null && lender.rateRange.max == null ? "—" : `${lender.rateRange.min ?? "—"}% - ${lender.rateRange.max ?? "—"}%`}
             </div>
           </div>
           <div className="text-center border-x border-border-subtle">
@@ -110,7 +114,7 @@ export function LenderCard({
               Max LTV
             </div>
             <div className="text-small font-semibold text-content">
-              {lender.maxLTV}%
+              {lender.maxLTV == null ? "—" : `${lender.maxLTV}%`}
             </div>
           </div>
           <div className="text-center">
@@ -119,7 +123,7 @@ export function LenderCard({
               Funding
             </div>
             <div className="text-small font-semibold text-content">
-              {lender.fundingTime}
+              {lender.fundingTime ?? "—"}
             </div>
           </div>
         </div>
@@ -142,16 +146,19 @@ export function LenderCard({
           >
             View Details
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            className="flex-1"
-            icon={<ArrowRight />}
-            iconPosition="right"
-            onClick={() => onRequestQuote(lender.id)}
-          >
-            Request Quote
-          </Button>
+          <ComingSoon>
+            <Button
+              variant="primary"
+              size="sm"
+              className="flex-1"
+              icon={<ArrowRight />}
+              iconPosition="right"
+              disabled
+              onClick={() => onRequestQuote(lender.id)}
+            >
+              Request Quote
+            </Button>
+          </ComingSoon>
         </div>
       </div>
     </Card>

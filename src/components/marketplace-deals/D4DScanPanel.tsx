@@ -76,10 +76,8 @@ export function D4DScanPanel({ properties, onClose, onFocusProperty, onRescan, t
     URL.revokeObjectURL(url);
   };
 
-  const handleCreateList = () => {
-    toast.success(`Creating list with ${sorted.length} leads from D4D scan...`);
-    setShowCreateList(true);
-  };
+  // Scan results are not stored leads, so list/queue/call/email actions are not available yet.
+  const handleCreateList = () => {};
 
   const handleGatedAction = (property?: D4DProperty) => {
     if (isTopPlan) return true;
@@ -87,25 +85,8 @@ export function D4DScanPanel({ properties, onClose, onFocusProperty, onRescan, t
     return false;
   };
 
-  const handleCallProperty = (e: React.MouseEvent, property: D4DProperty) => {
-    e.stopPropagation();
-    if (!handleGatedAction(property)) return;
-    if (property.phoneAvailable) {
-      toast.success(`Calling ${property.ownerName}...`, { description: property.address });
-    } else {
-      toast.error("No phone number available", { description: "Run skip trace to find contact info" });
-    }
-  };
-
-  const handleEmailProperty = (e: React.MouseEvent, property: D4DProperty) => {
-    e.stopPropagation();
-    if (!handleGatedAction(property)) return;
-    if (property.emailAvailable) {
-      toast.success(`Composing email to ${property.ownerName}...`, { description: property.address });
-    } else {
-      toast.error("No email available", { description: "Run skip trace to find contact info" });
-    }
-  };
+  const handleCallProperty = (e: React.MouseEvent, _p: D4DProperty) => { e.stopPropagation(); };
+  const handleEmailProperty = (e: React.MouseEvent, _p: D4DProperty) => { e.stopPropagation(); };
 
   return (
     <>
@@ -203,6 +184,8 @@ export function D4DScanPanel({ properties, onClose, onFocusProperty, onRescan, t
               variant="outline"
               className="h-7 text-xs gap-1 flex-1"
               onClick={handleCreateList}
+              disabled
+              title="Coming soon"
             >
               <ListPlus className="h-3 w-3" />
               Create List ({sorted.length})
@@ -212,12 +195,7 @@ export function D4DScanPanel({ properties, onClose, onFocusProperty, onRescan, t
                 size="sm"
                 variant="outline"
                 className="h-7 text-xs gap-1 flex-1"
-                onClick={() => {
-                  const withPhone = sorted.filter(p => p.phoneAvailable).length;
-                  toast.success(`Adding ${withPhone} leads to Dial Queue`, {
-                    description: `${withPhone} of ${sorted.length} leads have phone numbers`,
-                  });
-                }}
+                disabled title="Coming soon"
               >
                 <Phone className="h-3 w-3" />
                 Add All To Dial Queue
@@ -360,25 +338,27 @@ export function D4DScanPanel({ properties, onClose, onFocusProperty, onRescan, t
                               </span>
                               <button
                                 onClick={(e) => handleCallProperty(e, property)}
+                                disabled
                                 className={cn(
                                   "p-0.5 rounded transition-colors",
                                   property.phoneAvailable
                                     ? "text-green-600 hover:bg-green-100"
                                     : "text-muted-foreground/40 cursor-not-allowed"
                                 )}
-                                title={property.phoneAvailable ? `Call ${property.ownerName}` : "No phone available"}
+                                title="Coming soon"
                               >
                                 <Phone className="h-3 w-3" />
                               </button>
                               <button
                                 onClick={(e) => handleEmailProperty(e, property)}
+                                disabled
                                 className={cn(
                                   "p-0.5 rounded transition-colors",
                                   property.emailAvailable
                                     ? "text-blue-600 hover:bg-blue-100"
                                     : "text-muted-foreground/40 cursor-not-allowed"
                                 )}
-                                title={property.emailAvailable ? `Email ${property.ownerName}` : "No email available"}
+                                title="Coming soon"
                               >
                                 <Mail className="h-3 w-3" />
                               </button>
@@ -529,10 +509,7 @@ export function D4DScanPanel({ properties, onClose, onFocusProperty, onRescan, t
                           <Button
                             size="sm"
                             className="h-6 text-[10px] gap-1 mt-1.5 bg-primary hover:bg-primary/90"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toast.success(`Viewing ${buyerCount} matched buyers for ${property.address}`);
-                            }}
+                            disabled title="Coming soon"
                           >
                             <Users className="h-3 w-3" />
                             View Matched Buyers
@@ -547,11 +524,11 @@ export function D4DScanPanel({ properties, onClose, onFocusProperty, onRescan, t
                             <Eye className="h-3 w-3" />
                             Full Details
                           </Button>
-                          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={(e) => { e.stopPropagation(); handleCallProperty(e, property); }}>
+                          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" disabled title="Coming soon">
                             <PhoneCall className="h-3 w-3" />
                             Call
                           </Button>
-                          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={(e) => { e.stopPropagation(); handleEmailProperty(e, property); }}>
+                          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" disabled title="Coming soon">
                             <MailPlus className="h-3 w-3" />
                             Email
                           </Button>

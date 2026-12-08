@@ -1,3 +1,4 @@
+import { appointmentSubject } from "@/components/appointments/appointment-helpers";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { formatDistanceToNow } from "date-fns";
@@ -70,7 +71,7 @@ export function useRecentActivity(limit = 20) {
             scheduled_time,
             created_at,
             property_id,
-            properties!inner(address)
+            title, contact_id, deal_sources(name), properties(address)
           `),
           organizationId,
           userId,
@@ -127,15 +128,15 @@ export function useRecentActivity(limit = 20) {
 
       // Process appointments
       appointmentsResult.data?.forEach((apt) => {
-        const property = apt.properties as unknown as { address: string };
+        const subject = appointmentSubject(apt);
         activities.push({
           id: `apt-${apt.id}`,
           type: "appointment_scheduled",
-          description: `${apt.appointment_type || "Appointment"} scheduled for ${property.address}`,
+          description: `${apt.appointment_type || "Appointment"} scheduled for ${subject}`,
           timestamp: apt.created_at || new Date().toISOString(),
           relativeTime: formatDistanceToNow(new Date(apt.created_at || new Date()), { addSuffix: true }),
-          propertyId: apt.property_id,
-          propertyAddress: property.address,
+          propertyId: apt.property_id || undefined,
+          propertyAddress: apt.properties?.address,
         });
       });
 

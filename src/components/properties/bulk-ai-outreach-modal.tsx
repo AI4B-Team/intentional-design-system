@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import { MOCK_CLOSEBOT_BOTS } from "@/hooks/useClosebotIntegration";
+import { ComingSoon } from "@/components/shared/ComingSoon";
 import { getActiveOrganizationId } from "@/lib/activeOrganization";
 
 interface BulkAIOutreachModalProps {
@@ -102,67 +102,6 @@ export function BulkAIOutreachModal({
     setStatus("idle");
   };
 
-  const handleStartBulkOutreach = async () => {
-    if (!selectedBot || propertiesWithPhone.length === 0) return;
-
-    setStatus("running");
-    setProgress(0);
-    setResult(null);
-
-    const results: BulkResult = {
-      total: propertiesWithPhone.length,
-      started: 0,
-      failed: 0,
-      skipped: propertiesWithoutPhone.length,
-      errors: [],
-    };
-
-    // Process properties
-    for (let i = 0; i < propertiesWithPhone.length; i++) {
-      const property = propertiesWithPhone[i];
-
-      try {
-        // Create conversation record (in production, this would call Closebot API)
-        const { error } = await supabase.from("closebot_conversations").insert({
-          user_id: user?.id,
-          organization_id: getActiveOrganizationId(),
-          property_id: property.id,
-          bot_id: selectedBot,
-          bot_name: MOCK_CLOSEBOT_BOTS.find((b) => b.id === selectedBot)?.name || "AI Bot",
-          status: "active",
-        });
-
-        if (error) {
-          results.failed++;
-          results.errors.push({ property_id: property.id, error: error.message });
-        } else {
-          results.started++;
-        }
-      } catch (err) {
-        results.failed++;
-        results.errors.push({
-          property_id: property.id,
-          error: err instanceof Error ? err.message : "Unknown error",
-        });
-      }
-
-      // Update progress
-      setProgress(Math.round(((i + 1) / propertiesWithPhone.length) * 100));
-
-      // Small delay to prevent rate limiting
-      await new Promise((r) => setTimeout(r, 100));
-    }
-
-    setResult(results);
-    setStatus("completed");
-
-    if (results.failed === 0) {
-      toast.success(`Started ${results.started} AI conversations`);
-    } else {
-      toast.warning(`Started ${results.started} conversations, ${results.failed} failed`);
-    }
-  };
-
   const handleClose = () => {
     if (status === "running") return;
     onOpenChange(false);
@@ -217,20 +156,7 @@ export function BulkAIOutreachModal({
                     <SelectValue placeholder="Choose a bot..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {MOCK_CLOSEBOT_BOTS.map((bot) => (
-                      <SelectItem key={bot.id} value={bot.id}>
-                        <div className="flex items-center gap-2">
-                          {bot.type === "seller" ? (
-                            <Sparkles className="h-4 w-4 text-brand" />
-                          ) : bot.type === "buyer" ? (
-                            <Bot className="h-4 w-4 text-info" />
-                          ) : (
-                            <MessageSquare className="h-4 w-4 text-content-secondary" />
-                          )}
-                          {bot.name}
-                        </div>
-                      </SelectItem>
-                    ))}
+                    <SelectItem value="none" disabled>No bots available yet</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -277,14 +203,12 @@ export function BulkAIOutreachModal({
               <Button variant="secondary" onClick={handleClose}>
                 Cancel
               </Button>
-              <Button
-                variant="primary"
-                onClick={handleStartBulkOutreach}
-                disabled={!selectedBot || propertiesWithPhone.length === 0}
-              >
-                <Play className="h-4 w-4 mr-2" />
-                Start {propertiesWithPhone.length} Conversations
-              </Button>
+              <ComingSoon label="Coming soon: bulk AI outreach needs a live Closebot connection">
+                <Button variant="primary" disabled>
+                  <Play className="h-4 w-4 mr-2" />
+                  Start {propertiesWithPhone.length} Conversations
+                </Button>
+              </ComingSoon>
             </DialogFooter>
           </>
         )}

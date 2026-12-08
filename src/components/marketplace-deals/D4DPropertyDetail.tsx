@@ -104,42 +104,21 @@ export function D4DPropertyDetail({ property, onClose, onLocate }: D4DPropertyDe
                 <div className="flex items-center gap-2 mt-1">
                   <Badge
                     variant={property.mailStatus === "deliverable" ? "default" : "destructive"}
-                    className="text-[10px] px-1.5 py-0 cursor-pointer"
-                    onClick={() => {
-                      if (property.mailStatus === "deliverable") {
-                        toast.success(`Preparing mailer to ${property.ownerName}`, { description: property.mailingAddress });
-                      } else {
-                        toast.error("Address not deliverable");
-                      }
-                    }}
+                    className="text-[10px] px-1.5 py-0"
                   >
                     <Mail className="h-2.5 w-2.5 mr-1" />
                     {property.mailStatus}
                   </Badge>
                   <Badge
                     variant={property.phoneAvailable ? "default" : "outline"}
-                    className="text-[10px] px-1.5 py-0 cursor-pointer"
-                    onClick={() => {
-                      if (property.phoneAvailable) {
-                        toast.success(`Calling ${property.ownerName}...`, { description: property.address });
-                      } else {
-                        toast.error("No phone number available");
-                      }
-                    }}
+                    className="text-[10px] px-1.5 py-0"
                   >
                     <Phone className="h-2.5 w-2.5 mr-1" />
                     {property.phoneAvailable ? "Phone found" : "No phone"}
                   </Badge>
                   <Badge
                     variant={property.emailAvailable ? "default" : "outline"}
-                    className="text-[10px] px-1.5 py-0 cursor-pointer"
-                    onClick={() => {
-                      if (property.emailAvailable) {
-                        toast.success(`Composing email to ${property.ownerName}...`, { description: property.address });
-                      } else {
-                        toast.error("No email available");
-                      }
-                    }}
+                    className="text-[10px] px-1.5 py-0"
                   >
                     <AtSign className="h-2.5 w-2.5 mr-1" />
                     {property.emailAvailable ? "Email found" : "No email"}
@@ -208,7 +187,7 @@ export function D4DPropertyDetail({ property, onClose, onLocate }: D4DPropertyDe
                 <Button
                   size="sm"
                   className="h-6 text-[10px] gap-1 mt-2 bg-primary hover:bg-primary/90"
-                  onClick={() => toast.success(`Viewing ${buyerCount} matched buyers for ${property.address}`)}
+                  disabled title="Coming soon"
                 >
                   <Users className="h-3 w-3" />
                   View Matched Buyers
@@ -300,7 +279,7 @@ export function D4DPropertyDetail({ property, onClose, onLocate }: D4DPropertyDe
                 <MapPin className="h-3 w-3 mr-1" />
                 Locate On Map
               </Button>
-              <Button size="sm" variant="outline" className="text-xs h-8" onClick={() => toast.success("Adding to list...")}>
+              <Button size="sm" variant="outline" className="text-xs h-8" disabled title="Coming soon">
                 <FileText className="h-3 w-3 mr-1" />
                 Add To List
               </Button>
@@ -308,13 +287,7 @@ export function D4DPropertyDetail({ property, onClose, onLocate }: D4DPropertyDe
                 size="sm"
                 variant="outline"
                 className="text-xs h-8"
-                onClick={() => {
-                  if (property.phoneAvailable) {
-                    toast.success(`Calling ${property.ownerName}...`, { description: property.address });
-                  } else {
-                    toast.error("No phone number available");
-                  }
-                }}
+                disabled title="Coming soon"
               >
                 <PhoneCall className="h-3 w-3 mr-1" />
                 Call Owner
@@ -323,13 +296,7 @@ export function D4DPropertyDetail({ property, onClose, onLocate }: D4DPropertyDe
                 size="sm"
                 variant="outline"
                 className="text-xs h-8"
-                onClick={() => {
-                  if (property.emailAvailable) {
-                    toast.success(`Composing email to ${property.ownerName}...`, { description: property.address });
-                  } else {
-                    toast.error("No email available");
-                  }
-                }}
+                disabled title="Coming soon"
               >
                 <MailPlus className="h-3 w-3 mr-1" />
                 Email Owner
@@ -341,7 +308,7 @@ export function D4DPropertyDetail({ property, onClose, onLocate }: D4DPropertyDe
                 <MapPin className="h-3 w-3 mr-1" />
                 Locate On Map
               </Button>
-              <Button size="sm" variant="outline" className="text-xs h-8" onClick={() => toast.success("Adding to list...")}>
+              <Button size="sm" variant="outline" className="text-xs h-8" disabled title="Coming soon">
                 <FileText className="h-3 w-3 mr-1" />
                 Add To List
               </Button>

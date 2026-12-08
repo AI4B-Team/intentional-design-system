@@ -5,13 +5,12 @@ import { MarketplaceFilters } from "@/components/marketplace-deals/marketplace-f
 import { MarketplaceMap } from "@/components/marketplace-deals/marketplace-map";
 import { MarketplaceListings } from "@/components/marketplace-deals/marketplace-listings";
 import { LeadTypeBadges } from "@/components/marketplace-deals/lead-type-badges";
-import { useMockDeals } from "@/hooks/useMockDeals";
+import { useMarketplaceDeals } from "@/hooks/useMarketplaceDeals";
 import { useSavedDeals } from "@/hooks/useSavedDeals";
 import { useGeocodeSearch } from "@/hooks/useGeocodeSearch";
 import { AdvancedFilters, defaultFilters } from "@/components/marketplace-deals/more-filters-dialog";
 import { WebScoutPanel } from "@/components/lead-scout";
 import { cn } from "@/lib/utils";
-import { SampleDataBadge } from "@/components/common/SampleDataBadge";
 
 export type LayoutMode = "cards" | "split" | "map";
 type CardViewMode = "flip" | "hold";
@@ -87,8 +86,8 @@ export default function MarketplaceDeals() {
   // Advanced filters state
   const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilters>(defaultFilters);
 
-  // Convert filters to format expected by useMockDeals
-  const mockDealFilters = {
+  // Convert filters to format expected by useMarketplaceDeals
+  const dealFilters = {
     address: filters.address,
     leadType: filters.leadType,
     homeTypes: filters.homeTypes,
@@ -100,8 +99,8 @@ export default function MarketplaceDeals() {
     bathsMin: filters.bathsMin,
   };
 
-  const { deals: allDeals, totalCount: allTotalCount, isLoading } = useMockDeals({
-    filters: mockDealFilters,
+  const { deals: allDeals, totalCount: allTotalCount, isLoading } = useMarketplaceDeals({
+    filters: dealFilters,
     sortBy,
     page: currentPage,
     perPage: resultsPerPage,
@@ -116,23 +115,13 @@ export default function MarketplaceDeals() {
   const totalCount = showSavedOnly ? deals.length : allTotalCount;
 
   // Premium lead type badges - shown when location is searched
+  // Real tag counts from the published listings in view (no invented numbers)
   const leadTypeCounts = useMemo(() => {
     if (!filters.address || filters.address.trim().length < 2) return [];
-    
-    return [
-      { label: "Buyers", count: 196 },
-      { label: "Pre-Foreclosure", count: 247 },
-      { label: "Bank Owned", count: 183 },
-      { label: "Tax Delinquent", count: 156 },
-      { label: "Liens", count: 134 },
-      { label: "Vacant", count: 312 },
-      { label: "Expired Listings", count: 89 },
-      { label: "Auctions", count: 42 },
-      { label: "High Equity", count: 528 },
-      { label: "Probate", count: 67 },
-      { label: "Divorce", count: 51 },
-    ];
-  }, [filters.address]);
+    const counts = new Map<string, number>();
+    allDeals.forEach((d) => d.tags.forEach((t) => counts.set(t, (counts.get(t) || 0) + 1)));
+    return [...counts.entries()].map(([label, count]) => ({ label, count }));
+  }, [filters.address, allDeals]);
 
   // Initialize searchLocation from URL params if present
   useEffect(() => {
@@ -189,7 +178,6 @@ export default function MarketplaceDeals() {
     <AppLayout fullWidth>
       <div className="flex flex-col flex-1 overflow-hidden">
         <div className="px-4 pt-3 flex items-center gap-2">
-          <SampleDataBadge title="The marketplace is currently populated with illustrative sample listings so you can explore filters and layouts." />
         </div>
         {/* Filters Bar - Full width with view toggles */}
         <MarketplaceFilters 

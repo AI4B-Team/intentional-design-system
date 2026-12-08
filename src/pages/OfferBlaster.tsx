@@ -58,35 +58,11 @@ import {
   type SectionStatus,
 } from "@/components/offer-blaster";
 
+import { usePOFDocuments, usePOFMutations, toOfferPOF } from "@/hooks/usePOFDocuments";
+import { useCreateOfferTemplate } from "@/hooks/useOfferBlaster";
+
 type BuilderStep = "select" | "build";
 
-// Mock POF data
-const MOCK_POF_DOCUMENTS: POFDocument[] = [
-  {
-    id: "1",
-    userId: "user1",
-    fileName: "POF_ABC_Capital_2024.pdf",
-    fileUrl: "/sample-pof.pdf",
-    expirationDate: new Date(Date.now() + 25 * 24 * 60 * 60 * 1000).toISOString(),
-    amount: 500000,
-    lenderName: "ABC Capital Partners",
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "2",
-    userId: "user1",
-    fileName: "POF_XYZ_Funding_Jan.pdf",
-    fileUrl: "/sample-pof-2.pdf",
-    expirationDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(), // Expiring soon
-    amount: 250000,
-    lenderName: "XYZ Funding Group",
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
 
 type SectionId = "offer_type" | "offer_terms" | "loi" | "pof" | "email" | "text";
 
@@ -104,7 +80,10 @@ export default function OfferBlaster() {
   const [loiTemplate, setLoiTemplate] = useState<LOITemplate>(DEFAULT_LOI_TEMPLATE);
   const [includePOF, setIncludePOF] = useState(true);
   const [selectedPOFId, setSelectedPOFId] = useState<string | null>(null);
-  const [pofDocuments, setPofDocuments] = useState<POFDocument[]>(MOCK_POF_DOCUMENTS);
+  const { data: pofRows = [] } = usePOFDocuments();
+  const pofDocuments: POFDocument[] = pofRows.map(toOfferPOF);
+  const pofMutations = usePOFMutations();
+  const createTemplate = useCreateOfferTemplate();
   
   // Section state
   const [openSection, setOpenSection] = useState<SectionId>("offer_type");
@@ -142,30 +121,30 @@ export default function OfferBlaster() {
   };
 
   const handleUploadPOF = async (file: File, metadata: Partial<POFDocument>) => {
-    // Mock upload
-    const newDoc: POFDocument = {
-      id: `pof-${Date.now()}`,
-      userId: "user1",
-      fileName: file.name,
-      fileUrl: URL.createObjectURL(file),
-      expirationDate: metadata.expirationDate || new Date().toISOString(),
-      amount: metadata.amount || 0,
-      lenderName: metadata.lenderName || "",
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setPofDocuments((prev) => [...prev, newDoc]);
-    setSelectedPOFId(newDoc.id);
-    toast.success("Proof of Funds uploaded successfully");
+    try {
+      const doc = await pofMutations.upload.mutateAsync({
+        file,
+        amount: metadata.amount || 0,
+        lenderName: metadata.lenderName,
+        expirationDate: (metadata.expirationDate || new Date().toISOString()).slice(0, 10),
+      });
+      setSelectedPOFId(doc.id);
+      toast.success("Proof of funds uploaded");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Upload failed");
+    }
   };
 
   const handleDeletePOF = async (id: string) => {
-    setPofDocuments((prev) => prev.filter((d) => d.id !== id));
-    if (selectedPOFId === id) {
-      setSelectedPOFId(null);
+    const doc = pofRows.find((d) => d.id === id);
+    if (!doc) return;
+    try {
+      await pofMutations.remove.mutateAsync(doc);
+      if (selectedPOFId === id) setSelectedPOFId(null);
+      toast.success("Proof of funds deleted");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Delete failed");
     }
-    toast.success("POF deleted");
   };
 
   const getSectionStatus = (sectionId: SectionId): SectionStatus => {
@@ -198,7 +177,24 @@ export default function OfferBlaster() {
       toast.error("Please enter a template name");
       return;
     }
-    toast.success(`Template "${templateName}" saved successfully`);
+    if (!selectedOfferType) return;
+    createTemplate.mutate({
+      name: templateName.trim(),
+      description: null,
+      offer_type: selectedOfferType,
+      market_type: marketType,
+      document_type: documentType,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      terms: terms as any,
+      email_subject: emailTemplate.subject,
+      email_body: emailTemplate.body,
+      email_signature: emailTemplate.signature || null,
+      sms_body: textTemplate.body,
+      loi_content: loiTemplate.content,
+      include_pof: includePOF,
+      is_default: saveAsDefault,
+      is_active: true,
+    });
   };
 
   const canProceed = selectedOfferType && getSectionStatus("offer_terms") === "complete";
@@ -240,6 +236,8 @@ export default function OfferBlaster() {
               <Button
                 variant="primary"
                 disabled={!canProceed}
+                onClick={() => navigate("/marketplace")}
+                title="Pick a property, then use Make Offer to send"
               >
                 <Send className="h-4 w-4 mr-2" />
                 Continue to Properties

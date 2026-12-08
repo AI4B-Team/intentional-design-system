@@ -106,6 +106,8 @@ export function DealSetupStep({
   onRefreshInsight,
 }: DealSetupStepProps) {
   const [showLenderRequest, setShowLenderRequest] = useState(false);
+  const [showAgentForm, setShowAgentForm] = useState(false);
+  const [agentDraft, setAgentDraft] = useState({ name: "", brokerage: "", email: "", phone: "" });
   
   // Auto-select valid POF if available
   useEffect(() => {
@@ -430,11 +432,13 @@ export function DealSetupStep({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex gap-2">
+                  <div className="space-y-2">
                     <Select onValueChange={(value) => {
-                      // Mock buyer agent selection
-                      if (value === "add") {
-                        // Would open a dialog to add new buyer agent
+                      if (value === "self") {
+                        setShowAgentForm(false);
+                        onUpdate({ buyerAgent: { name: "Self-represented", brokerage: "", email: "", phone: "", type: "buyer" } });
+                      } else if (value === "add") {
+                        setShowAgentForm(true);
                       }
                     }}>
                       <SelectTrigger>
@@ -450,6 +454,30 @@ export function DealSetupStep({
                         </SelectItem>
                       </SelectContent>
                     </Select>
+                    {showAgentForm && (
+                      <div className="p-3 border rounded-lg space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input aria-label="Agent Name" placeholder="Name *" value={agentDraft.name} onChange={(e) => setAgentDraft({ ...agentDraft, name: e.target.value })} />
+                          <Input aria-label="Agent Brokerage" placeholder="Brokerage" value={agentDraft.brokerage} onChange={(e) => setAgentDraft({ ...agentDraft, brokerage: e.target.value })} />
+                          <Input aria-label="Agent Email" type="email" placeholder="Email" value={agentDraft.email} onChange={(e) => setAgentDraft({ ...agentDraft, email: e.target.value })} />
+                          <Input aria-label="Agent Phone" type="tel" placeholder="Phone" value={agentDraft.phone} onChange={(e) => setAgentDraft({ ...agentDraft, phone: e.target.value })} />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <Button variant="ghost" size="sm" onClick={() => setShowAgentForm(false)}>Cancel</Button>
+                          <Button
+                            size="sm"
+                            disabled={!agentDraft.name.trim()}
+                            onClick={() => {
+                              onUpdate({ buyerAgent: { ...agentDraft, name: agentDraft.name.trim(), type: "buyer" } });
+                              setShowAgentForm(false);
+                              setAgentDraft({ name: "", brokerage: "", email: "", phone: "" });
+                            }}
+                          >
+                            Save Agent
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

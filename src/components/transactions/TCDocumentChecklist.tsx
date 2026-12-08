@@ -50,15 +50,8 @@ export function TCDocumentChecklist({
     return acc;
   }, {} as Record<TransactionStageId, DocumentItem[]>);
 
-  const handleUpload = (doc: DocumentItem) => {
-    // Simulate upload
-    onUpdateDocument(doc.id, { 
-      isUploaded: true, 
-      uploadedAt: new Date(),
-      fileUrl: "#"
-    });
-    toast.success(`${doc.label} uploaded`);
-  };
+  // Checklist uploads have no storage behind them yet; the Upload button is disabled "Coming soon".
+  const handleUpload = (_doc: DocumentItem) => {};
 
   return (
     <Card className={cn("p-4", className)}>
@@ -180,6 +173,8 @@ function DocumentRow({ document, onUpload }: DocumentRowProps) {
           size="sm" 
           className="gap-1"
           onClick={() => onUpload(document)}
+          disabled
+          title="Coming soon"
         >
           <Upload className="h-3.5 w-3.5" />
           Upload

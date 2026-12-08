@@ -1,6 +1,8 @@
 import * as React from "react";
 import { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useOrganizationContext } from "@/hooks/useOrganizationId";
 
 // ============================================================================
 // TYPES
@@ -75,6 +77,8 @@ export interface CallState {
   currentContact: CallContact | null;
   callDuration: number;
   callStatus: CallStatus;
+  /** Database id of the real call record (calls table), when a call was placed */
+  currentCallId: string | null;
   isMuted: boolean;
   isOnHold: boolean;
   isRecording: boolean;
@@ -133,21 +137,16 @@ export function useCallState(): CallState {
   return ctx;
 }
 
-// ============================================================================
-// MOCK AI SUGGESTIONS
-// ============================================================================
-const MOCK_SUGGESTIONS: AISuggestion[] = [
-  { id: "s1", type: "question", text: "What's your timeline for selling?", confidence: 92 },
-  { id: "s2", type: "response", text: "I understand your concern about pricing. Let me walk you through our comparable sales analysis.", confidence: 87 },
-  { id: "s3", type: "coach", text: "The seller seems hesitant — try mirroring their last statement to build rapport.", confidence: 78 },
-];
-
 const CALL_PHASES = ["Pattern Interrupt", "Permission", "Value Prop", "Qualification", "Close"];
 
 // ============================================================================
 // PROVIDER
 // ============================================================================
 export function CallProvider({ children }: { children: React.ReactNode }) {
+  const { organizationId } = useOrganizationContext();
+  const [currentCallId, setCurrentCallId] = useState<string | null>(null);
+  const twilioSidRef = useRef<string | null>(null);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isCallActive, setIsCallActive] = useState(false);
   const [callMode, setCallMode] = useState<CallMode | null>(null);
   const [currentContact, setCurrentContact] = useState<CallContact | null>(null);
@@ -210,19 +209,41 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     };
   }, [autoAdvanceCountdown]);
 
-  // Simulate call phases advancing
-  useEffect(() => {
-    if (isCallActive && callStatus === "connected") {
-      let phaseIdx = 0;
-      phaseTimerRef.current = setInterval(() => {
-        phaseIdx = Math.min(phaseIdx + 1, CALL_PHASES.length - 1);
-        setCurrentCallPhase(CALL_PHASES[phaseIdx]);
-      }, 15000); // advance phase every 15s
-    }
-    return () => {
-      if (phaseTimerRef.current) clearInterval(phaseTimerRef.current);
+  const stopPolling = () => {
+    if (pollRef.current) clearTimeout(pollRef.current);
+    pollRef.current = null;
+  };
+
+  const resetAfterFailure = useCallback(() => {
+    stopPolling();
+    setCallStatus("idle");
+    setIsCallActive(false);
+    setCurrentContact(null);
+    setCallMode(null);
+    setCurrentCallId(null);
+    twilioSidRef.current = null;
+  }, []);
+
+  /** Polls the real call record (updated by the Twilio status webhook). */
+  const pollCall = useCallback((callId: string) => {
+    const tick = async () => {
+      const { data } = await supabase.from("calls").select("status").eq("id", callId).maybeSingle();
+      const st = data?.status;
+      if (st === "in-progress" || st === "answered") setCallStatus("connected");
+      else if (st === "ringing" || st === "queued" || st === "initiated") setCallStatus("ringing");
+      if (st && ["completed", "busy", "no-answer", "failed", "canceled"].includes(st)) {
+        stopPolling();
+        setCallStatus("ended");
+        setIsCallActive(false);
+        if (st !== "completed") toast.info(`Call ended: ${st.replace("-", " ")}`);
+        return;
+      }
+      pollRef.current = setTimeout(tick, 1500);
     };
-  }, [isCallActive, callStatus]);
+    tick();
+  }, []);
+
+  useEffect(() => () => stopPolling(), []);
 
   const startCall = useCallback((contact: CallContact, mode: CallMode) => {
     setCurrentContact(contact);
@@ -235,52 +256,78 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     setIsRecording(false);
     setTranscript([]);
     setCurrentCallPhase(CALL_PHASES[0]);
-    setAiSuggestions(MOCK_SUGGESTIONS);
+    setAiSuggestions([]);
+    setPostCallActions([]);
     setSentiment("neutral");
     setSentimentScore(50);
     setAutoAdvanceCountdown(null);
+    setCurrentCallId(null);
+    twilioSidRef.current = null;
 
     if (mode === "quick") setDisplayMode("mini");
     else if (mode === "inline") setDisplayMode("inline");
     else setDisplayMode("fullscreen");
 
-    toast.info(`Calling ${contact.name}...`);
+    if (!organizationId) {
+      toast.error("No workspace selected");
+      resetAfterFailure();
+      return;
+    }
 
-    // Simulate connection after 2s
-    setTimeout(() => {
-      setCallStatus("connected");
-      toast.success(`Connected to ${contact.name}`);
-      // Add initial transcript
-      setTranscript([{
-        id: `t_${Date.now()}`,
-        speaker: "user",
-        text: "Hello, is this " + contact.name + "?",
-        timestamp: Date.now(),
-      }]);
-    }, 2000);
-  }, []);
+    (async () => {
+      try {
+        const { data, error } = await supabase.functions.invoke("make-call", {
+          body: {
+            toNumber: contact.phone,
+            contactName: contact.name,
+            propertyId: contact.propertyId,
+            organizationId,
+          },
+        });
+        if (data?.code === "TWILIO_NOT_CONFIGURED") {
+          toast.error("Calling isn't set up yet: add your Twilio account details in project secrets");
+          resetAfterFailure();
+          return;
+        }
+        if (data?.code === "DNC_BLOCKED") {
+          toast.error("Cannot call — this number is on the Do Not Call list");
+          resetAfterFailure();
+          return;
+        }
+        if (error || !data?.callId) {
+          let msg = error?.message || "Failed to place the call";
+          try { const ctx = await (error as any)?.context?.json?.(); if (ctx?.error) msg = ctx.error; if (ctx?.code === "TWILIO_NOT_CONFIGURED") msg = "Calling isn't set up yet: add your Twilio account details in project secrets"; } catch { /* ignore */ }
+          toast.error(msg);
+          resetAfterFailure();
+          return;
+        }
+        setCurrentCallId(data.callId);
+        twilioSidRef.current = data.twilioSid ?? null;
+        toast.info(`Calling ${contact.name}...`);
+        pollCall(data.callId);
+      } catch (e: any) {
+        toast.error(e?.message || "Failed to place the call");
+        resetAfterFailure();
+      }
+    })();
+  }, [organizationId, pollCall, resetAfterFailure]);
 
   const endCall = useCallback(() => {
     const contactName = currentContact?.name || "Unknown";
+    stopPolling();
+    const sid = twilioSidRef.current;
+    if (sid) {
+      supabase.functions.invoke("end-call", { body: { callSid: sid } }).then(({ error }) => {
+        if (error) toast.error("Couldn't hang up through the phone system — the call may still be active");
+      });
+    }
     setCallStatus("ended");
     setIsCallActive(false);
-    
-    // Increment daily goals
     setDailyGoals(prev => ({ ...prev, callsMade: prev.callsMade + 1 }));
-    
-    // Generate post-call automation actions
-    const actions: PostCallAction[] = [
-      { id: "pca1", type: "follow_up_task", label: "Follow-up Task Created", detail: `Call ${contactName} back in 2 days`, completed: true },
-      { id: "pca2", type: "sms_draft", label: "SMS Follow-up Drafted", detail: `"Thanks for chatting, ${contactName.split(" ")[0]}. I'll have numbers for you shortly."`, completed: true },
-      { id: "pca3", type: "email_summary", label: "Email Summary Sent", detail: `Call summary sent to CRM timeline`, completed: true },
-      { id: "pca4", type: "pipeline_update", label: "Pipeline Updated", detail: `Lead moved to "Warm" stage`, completed: true },
-      { id: "pca5", type: "reminder", label: "Reminder Set", detail: `Follow-up reminder in 48 hours`, completed: true },
-    ];
-    setPostCallActions(actions);
+    setPostCallActions([]);
 
     toast.info(`Call with ${contactName} ended — ${formatDuration(callDuration)}`);
 
-    // If in dialer session, start auto-advance
     if (isDialerSessionActive && dialerQueueIndex < dialerQueue.length - 1) {
       setAutoAdvanceCountdown(5);
     }
@@ -293,22 +340,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     setCallDuration(0);
     setTranscript([]);
     setAiSuggestions([]);
+    setCurrentCallId(null);
   }, []);
 
-  const toggleMute = useCallback(() => {
-    setIsMuted(m => !m);
-    toast.info(isMuted ? "Unmuted" : "Muted");
-  }, [isMuted]);
-
-  const toggleHold = useCallback(() => {
-    setIsOnHold(h => !h);
-    toast.info(isOnHold ? "Resumed" : "On Hold");
-  }, [isOnHold]);
-
-  const toggleRecording = useCallback(() => {
-    setIsRecording(r => !r);
-    toast.info(isRecording ? "Recording stopped" : "Recording started");
-  }, [isRecording]);
+  // In-app mute/hold/record controls are not connected to the phone system yet.
+  const notAvailable = (what: string) => toast.info(`${what} from the app is coming soon — use your phone's controls for now`);
+  const toggleMute = useCallback(() => notAvailable("Mute"), []);
+  const toggleHold = useCallback(() => notAvailable("Hold"), []);
+  const toggleRecording = useCallback(() => notAvailable("Recording control"), []);
 
   const startDialerSession = useCallback(() => {
     if (dialerQueue.length === 0) {
@@ -358,6 +397,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     currentContact,
     callDuration,
     callStatus,
+    currentCallId,
     isMuted,
     isOnHold,
     isRecording,

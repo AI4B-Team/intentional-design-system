@@ -39,7 +39,7 @@ interface ComplianceWarningsProps {
   onViewDetails?: () => void;
 }
 
-// Mock compliance data by state
+// General reference checklist by state (guidance only, not legal advice)
 const STATE_COMPLIANCE_DATA: Record<string, { warnings: ComplianceWarning[]; disclosures: StateDisclosure[] }> = {
   TX: {
     warnings: [],
@@ -78,7 +78,25 @@ export function ComplianceWarnings({
   offerAmount,
   onViewDetails,
 }: ComplianceWarningsProps) {
-  const stateData = STATE_COMPLIANCE_DATA[state] || { warnings: [], disclosures: [] };
+  const DISCLAIMER = "General guidance only, not legal advice. Confirm required disclosures with your title company or attorney.";
+  const stateData = STATE_COMPLIANCE_DATA[state];
+  if (!stateData) {
+    return (
+      <Card className="p-4">
+        <div className="flex items-start gap-3">
+          <div className="p-2 rounded-lg bg-muted">
+            <Info className="h-5 w-5 text-muted-foreground" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h4 className="font-medium">{state || "State"} Compliance Check</h4>
+            <p className="text-sm text-muted-foreground mt-1">
+              No state checklist available for {state || "this state"} yet. Confirm required disclosures with your title company or attorney.
+            </p>
+          </div>
+        </div>
+      </Card>
+    );
+  }
   const { warnings, disclosures } = stateData;
   
   const hasErrors = warnings.some((w) => w.type === "error");
@@ -181,9 +199,10 @@ export function ComplianceWarnings({
           {!hasErrors && !hasWarnings && (
             <div className="flex items-center gap-2 mt-2 text-success text-sm">
               <CheckCircle2 className="h-4 w-4" />
-              <span>Your offer complies with {state} regulations</span>
+              <span>No common {state} issues found in our general checklist</span>
             </div>
           )}
+          <p className="text-[11px] text-muted-foreground mt-3">{DISCLAIMER}</p>
         </div>
       </div>
     </Card>

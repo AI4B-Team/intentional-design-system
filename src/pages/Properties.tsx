@@ -1,3 +1,5 @@
+import { GHLPushButton } from "@/components/settings/ghl/GHLPushButton";
+import { GHLStatusBadge } from "@/components/settings/ghl/GHLStatusBadge";
 import * as React from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -67,6 +69,7 @@ import { cn } from "@/lib/utils";
 import { differenceInDays, format } from "date-fns";
 
 interface Property {
+  ghl_push_status: string | null;
   id: string;
   address: string;
   city: string | null;
@@ -269,6 +272,7 @@ function PropertyCard({
       </div>
 
       <div className="p-4">
+        <GHLStatusBadge status={property.ghl_push_status} />
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0 cursor-pointer" onClick={onClick}>
             <h3 className="text-body font-semibold text-foreground truncate">
@@ -466,7 +470,7 @@ export default function Properties() {
       const { data, error } = await scopeToWorkspace(
         supabase
           .from("properties")
-          .select("id, address, city, state, zip, beds, baths, sqft, arv, mao_standard, mao_aggressive, mao_conservative, motivation_score, status, source, property_type, owner_name, owner_email, owner_phone, owner_mailing_address, created_at, updated_at")
+          .select("id, address, city, state, zip, beds, baths, sqft, arv, mao_standard, mao_aggressive, mao_conservative, motivation_score, status, source, property_type, owner_name, owner_email, owner_phone, owner_mailing_address, created_at, updated_at, ghl_push_status")
           .order("created_at", { ascending: false }),
         propertiesOrganizationId,
         propertiesUser!.id,
@@ -724,11 +728,12 @@ export default function Properties() {
 
       {/* Bulk Actions Bar */}
       {selectedIds.size > 0 && (
-        <div className="flex items-center gap-3 p-3 bg-accent/10 border border-accent/20 rounded-medium mb-4">
+        <div className="flex flex-wrap items-center gap-3 p-3 bg-accent/10 border border-accent/20 rounded-medium mb-4">
           <span className="text-small font-medium text-foreground">
             {selectedIds.size} selected
           </span>
-          <div className="flex gap-2 ml-auto">
+          <div className="flex flex-wrap gap-2 ml-auto">
+            <GHLPushButton ids={Array.from(selectedIds)} />
             <Button 
               variant="primary" 
               size="sm" 
@@ -923,6 +928,7 @@ export default function Properties() {
                                   <Badge variant={getStatusVariant(property.status)} size="sm">
                                     {formatStatus(property.status)}
                                   </Badge>
+                                  <GHLStatusBadge status={property.ghl_push_status} />
                                 </td>
                               );
                             case "dateAdded":

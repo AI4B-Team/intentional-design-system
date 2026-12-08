@@ -1,3 +1,4 @@
+import { LinkedAppointments } from "@/components/appointments/LinkedAppointments";
 import * as React from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -439,11 +440,14 @@ export default function PropertyDetail() {
       {/* Tab Content */}
       <div className="animate-fade-in">
         {activeTab === "overview" && (
+          <>
+          <LinkedAppointments propertyId={property.id} />
           <OverviewTab 
             property={propertyForTabs} 
             onUpdateScore={handleUpdateScore}
             isUpdating={updateProperty.isPending}
           />
+          </>
         )}
         {activeTab === "title" && (
           <TitleTab 
@@ -493,7 +497,7 @@ export default function PropertyDetail() {
         )}
         {activeTab === "outreach" && <OutreachTab ownerPhone={property.owner_phone} />}
         {activeTab === "appointments" && <AppointmentsTab />}
-        {activeTab === "documents" && <DocumentsTab />}
+        {activeTab === "documents" && <DocumentsTab propertyId={id} />}
         {activeTab === "notes" && <NotesTab />}
       </div>
 

@@ -30,7 +30,8 @@ export interface TaskItem {
   type: "appointment" | "followup" | "task";
   title: string;
   time?: string | null;
-  propertyId: string;
+  propertyId: string | null;
+  actionUrl?: string;
   propertyAddress: string;
   completed: boolean;
   priority: FocusPriority;
@@ -233,6 +234,7 @@ export function useFocusTasks() {
           title: task.title,
           time: task.time,
           propertyId: task.propertyId,
+          actionUrl: task.actionUrl,
           propertyAddress: task.propertyAddress,
           completed: task.completed || completedFocusIds.has(task.id),
           priority: urgencyScore >= 80 ? "critical" : urgencyScore >= 65 ? "high" : urgencyScore >= 50 ? "medium" : "low",
@@ -246,14 +248,14 @@ export function useFocusTasks() {
             type: task.type === "appointment" ? "appointment" : "task",
             title: task.title,
             subtitle: task.propertyAddress,
-            propertyId: task.propertyId,
+            propertyId: task.propertyId || undefined,
             propertyAddress: task.propertyAddress,
             time: task.time,
             priority: urgencyScore >= 80 ? "critical" : urgencyScore >= 65 ? "high" : "medium",
             urgencyScore,
             source: "task",
             completed: task.completed || completedFocusIds.has(task.id),
-            actionRoute: `/properties/${task.propertyId}`,
+            actionRoute: task.actionUrl || (task.propertyId ? `/properties/${task.propertyId}` : "/appointments"),
           });
         }
       });

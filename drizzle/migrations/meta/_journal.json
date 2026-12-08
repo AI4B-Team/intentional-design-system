@@ -8,6 +8,153 @@
       "when": 1794276482251,
       "tag": "0000_remove_broken_lead_job_schedules",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796705727804,
+      "tag": "0001_create_esign_backend_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796706022322,
+      "tag": "0002_schedule_esign_expirations",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796706519700,
+      "tag": "0003_extend_esign_self_signing_and_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796707522908,
+      "tag": "0004_esign_recipient_open_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796708029738,
+      "tag": "0005_esign_terminal_link_states",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796708668912,
+      "tag": "0006_esign_integrity_and_processing",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796708893311,
+      "tag": "0007_esign_finalize_write_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796709015573,
+      "tag": "0008_esign_terminal_race_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796709148740,
+      "tag": "0009_esign_draft_deletion_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796709726623,
+      "tag": "0010_esign_organization_cascade_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796724484733,
+      "tag": "0011_create_documents_module",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796726268178,
+      "tag": "0012_appointments_workspace_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796727829827,
+      "tag": "0013_calls_follow_up_completed",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796728562967,
+      "tag": "0014_calls_allow_scheduled_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796729487403,
+      "tag": "0015_harden_dialer_inbox_workspace_writes",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796729825721,
+      "tag": "0016_allow_org_members_inbox_message_updates",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796732902770,
+      "tag": "0017_harden_deal_tool_write_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796733821382,
+      "tag": "0018_tighten_buy_boxes_write_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796734297832,
+      "tag": "0019_secure_ghl_v2_connections_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796734358762,
+      "tag": "0020_ghl_atomic_connection_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796734825150,
+      "tag": "0021_ghl_queue_lead_pending_status",
+      "breakpoints": true
     }
   ]
 }

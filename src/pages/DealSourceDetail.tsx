@@ -1,3 +1,5 @@
+import { GHLSyncCard } from "@/components/properties/property-detail/ghl-sync-card";
+import { LinkedAppointments } from "@/components/appointments/LinkedAppointments";
 import React, { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/layout";
@@ -6,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { LinkedDocumentsList } from "@/components/documents/LinkedDocumentsList";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -248,6 +251,8 @@ export default function DealSourceDetail() {
           </div>
         </div>
 
+        <GHLSyncCard propertyId={source.id} recordType="deal_source" />
+
         {/* Stats Row */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Card variant="default" padding="md">
@@ -312,10 +317,12 @@ export default function DealSourceDetail() {
             <Button variant={activeTab === "deals" ? "default" : "outline"} size="sm" onClick={() => setActiveTab("deals")}>Deals</Button>
             <Button variant={activeTab === "outreach" ? "default" : "outline"} size="sm" onClick={() => setActiveTab("outreach")}>Outreach</Button>
             <Button variant={activeTab === "performance" ? "default" : "outline"} size="sm" onClick={() => setActiveTab("performance")}>Performance</Button>
+            <Button variant={activeTab === "documents" ? "default" : "outline"} size="sm" onClick={() => setActiveTab("documents")}>Documents</Button>
           </div>
 
           <Card variant="default" padding="none" className="mt-lg">
             <TabsContent value="overview" className="mt-0">
+              <LinkedAppointments contactId={source.id} />
               <DealSourceOverviewTab source={source} />
             </TabsContent>
             {source.type === "lender" && (
@@ -342,6 +349,9 @@ export default function DealSourceDetail() {
             </TabsContent>
             <TabsContent value="performance" className="mt-0">
               <DealSourcePerformanceTab source={source} />
+            </TabsContent>
+            <TabsContent value="documents" className="mt-0">
+              <LinkedDocumentsList dealSourceId={source.id} />
             </TabsContent>
           </Card>
         </Tabs>

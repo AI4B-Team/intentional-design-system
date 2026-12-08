@@ -10,6 +10,8 @@ import {
   Calendar, Zap, Target,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useScheduledCallbacks } from "@/hooks/useCommsData";
+import { groupCallbacks } from "@/lib/callbacks";
 
 interface CoPilotPanelProps {
   contact: Contact | null;
@@ -96,37 +98,9 @@ export function CoPilotPanel({ contact, activeView, onQuickReply, callingMode = 
               </>
             ) : (
               <>
-                <button
-                  onClick={() => toast.info("AI selecting best lead based on urgency and deal value...")}
-                  className="w-full py-3 rounded-xl border-2 border-primary/20 bg-primary/5 text-primary font-semibold text-sm hover:bg-primary/10 hover:border-primary/30 transition-all flex flex-col items-center gap-1"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Sparkle className="h-4 w-4" />
-                    Call Next Best Lead
-                  </div>
-                  <span className="text-[10px] text-muted-foreground font-normal">AI-selected based on urgency and deal value</span>
-                </button>
+                <NextCallButton />
                 <CollapsiblePanel title="Scheduled Callbacks" icon={<Calendar className="h-3 w-3" />} defaultOpen={true}>
                   <ScheduledCallbacks />
-                </CollapsiblePanel>
-                <CollapsiblePanel title="AI Directive" icon={<Sparkles className="h-3 w-3" />} defaultOpen={true} headerClassName="text-primary">
-                  <div className="text-xs text-foreground leading-relaxed font-medium">
-                    You have 1 overdue callback and 2 upcoming today. Prioritize David Park — he requested a callback yesterday and hasn't been reached.
-                  </div>
-                </CollapsiblePanel>
-                <CollapsiblePanel title="AI Insights" icon={<Sparkles className="h-3 w-3" />} defaultOpen={true}>
-                  <div className="space-y-2">
-                    {[
-                      { icon: "🕐", text: "Best calling hours today: 10 AM - 12 PM based on your success patterns" },
-                      { icon: "⚡", text: "5 hot leads haven't been contacted in 3+ days. Consider prioritizing them." },
-                      { icon: "💡", text: "Your close rate improves 23% when you mention creative financing options" },
-                    ].map((insight, i) => (
-                      <div key={i} className="flex items-start gap-2 px-3 py-2 bg-muted/40 rounded-md">
-                        <span className="text-sm mt-0.5">{insight.icon}</span>
-                        <span className="text-[11px] text-muted-foreground leading-relaxed">{insight.text}</span>
-                      </div>
-                    ))}
-                  </div>
                 </CollapsiblePanel>
                 <CollapsiblePanel title="Pending Actions" icon={<Zap className="h-3 w-3" />} defaultOpen={true}>
                   <CommsActionsFeed compact />
@@ -180,57 +154,28 @@ export function CoPilotPanel({ contact, activeView, onQuickReply, callingMode = 
               </div>
             </CollapsiblePanel>
 
-            <CollapsiblePanel title="Live Sentiment" defaultOpen={true}>
-              <div className="space-y-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-2 flex-1 rounded-full bg-border overflow-hidden">
-                    <div
-                      className={cn("h-full rounded-full transition-all duration-500",
-                        callState.sentiment === "positive" ? "bg-success" :
-                        callState.sentiment === "negative" ? "bg-destructive" : "bg-warning"
-                      )}
-                      style={{ width: `${callState.sentimentScore}%` }}
-                    />
-                  </div>
-                  <span className={cn(
-                    "text-xs font-bold capitalize",
-                    callState.sentiment === "positive" ? "text-success" : callState.sentiment === "negative" ? "text-destructive" : "text-warning"
-                  )}>
-                    {callState.sentiment}
-                  </span>
-                </div>
-                <div className="border-t border-border/50 pt-3">
-                  <div className="text-[11px] text-muted-foreground font-semibold tracking-wider uppercase mb-2">Deal Probability</div>
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1">
-                      <div className="h-2 rounded-full bg-border overflow-hidden">
-                        <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: "72%" }} />
-                      </div>
-                      <span className="text-[10px] text-muted-foreground mt-1 block">Based on sentiment + stage + engagement</span>
-                    </div>
-                    <div className="text-2xl font-bold text-primary font-mono">72%</div>
-                  </div>
-                </div>
-              </div>
-            </CollapsiblePanel>
-
-            <CollapsiblePanel title="Directive" icon={<Sparkles className="h-3 w-3" />} defaultOpen={true} headerClassName="text-primary">
-              <div className="text-xs text-foreground leading-relaxed font-medium">
-                {contact.activities[contact.activities.length - 1]?.aiSuggestion?.replace(/^[^\w]*/, '').slice(0, 120) || "Listening for patterns..."}
+            <CollapsiblePanel title="Last Activity" icon={<Sparkles className="h-3 w-3" />} defaultOpen={true} headerClassName="text-primary">
+              <div className="text-xs text-foreground leading-relaxed">
+                {(() => {
+                  const last = contact.activities[contact.activities.length - 1];
+                  return last ? (last.summary || last.content || last.subject || "—").slice(0, 200) : "No previous activity with this contact";
+                })()}
               </div>
             </CollapsiblePanel>
 
             {callingMode !== "start" && (
               <button
-                onClick={() => toast.info("Taking over call...")}
-                className="w-full py-3 rounded-lg border-2 border-warning/30 bg-warning/5 text-warning font-semibold text-sm hover:bg-warning/10 hover:border-warning/40 transition-all flex items-center justify-center gap-2"
+                disabled
+                title="Coming soon"
+                aria-label="Take Over Call (coming soon)"
+                className="w-full py-3 opacity-50 cursor-not-allowed rounded-lg border-2 border-warning/30 bg-warning/5 text-warning font-semibold text-sm hover:bg-warning/10 hover:border-warning/40 transition-all flex items-center justify-center gap-2"
               >
                 <Hand className="h-4 w-4" />
                 Take Over Call
               </button>
             )}
 
-            <CallNotesSection contactName={contact.name} />
+            <CallNotesSection contactName={contact.name} contactId={contact.dbId} />
             <LiveCallSummaryCollapsible />
           </div>
         ) : (
@@ -329,11 +274,37 @@ export function CoPilotPanel({ contact, activeView, onQuickReply, callingMode = 
               </div>
             </CollapsiblePanel>
 
-            <CallNotesSection contactName={contact.name} />
+            <CallNotesSection contactName={contact.name} contactId={contact.dbId} />
             <LiveCallSummaryCollapsible />
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/** Calls the most urgent real callback (overdue, then today), else the next contact in the dialing list. */
+function NextCallButton() {
+  const callState = useCallState();
+  const { data: rows = [] } = useScheduledCallbacks();
+  const g = groupCallbacks(rows);
+  const cb = g.overdue[0] || g.today[0];
+  const queued = callState.dialerQueue[0];
+  const target = cb
+    ? { id: cb.id, name: cb.contact_name || cb.phone_number, phone: cb.phone_number, propertyId: cb.property_id || undefined }
+    : queued;
+  const reason = cb ? (g.overdue[0] ? "Most overdue callback" : "Next callback due today") : queued ? "First contact in your dialing list" : "No callbacks due and no dialing list loaded";
+  return (
+    <button
+      disabled={!target}
+      onClick={() => target && callState.startCall(target, "quick")}
+      className="w-full py-3 rounded-xl border-2 border-primary/20 bg-primary/5 text-primary font-semibold text-sm hover:bg-primary/10 hover:border-primary/30 transition-all flex flex-col items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <div className="flex items-center gap-1.5">
+        <Sparkle className="h-4 w-4" />
+        {target ? `Call ${target.name}` : "Call Next Lead"}
+      </div>
+      <span className="text-[10px] text-muted-foreground font-normal">{reason}</span>
+    </button>
   );
 }

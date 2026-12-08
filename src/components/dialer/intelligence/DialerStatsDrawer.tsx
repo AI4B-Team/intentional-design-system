@@ -7,7 +7,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { BarChart3 } from "lucide-react";
-import { todayStats, goalStats, insights } from "./dialer-stats-config";
+import { buildTodayStats } from "./dialer-stats-config";
+import { useTodayCalls } from "@/hooks/useCommsData";
+import { computeCallStats } from "@/lib/call-stats";
 
 interface DialerStatsDrawerProps {
   open: boolean;
@@ -15,6 +17,8 @@ interface DialerStatsDrawerProps {
 }
 
 export function DialerStatsDrawer({ open, onOpenChange }: DialerStatsDrawerProps) {
+  const { data: rows = [], isLoading } = useTodayCalls();
+  const todayStats = buildTodayStats(computeCallStats(rows));
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-[400px] sm:w-[440px] overflow-auto">
@@ -44,47 +48,9 @@ export function DialerStatsDrawer({ open, onOpenChange }: DialerStatsDrawerProps
             </div>
           </div>
 
-          {/* Goal Progress */}
-          <div>
-            <h3 className="text-[11px] font-semibold text-muted-foreground tracking-wider uppercase mb-3">Daily Goals</h3>
-            <div className="space-y-3">
-              {goalStats.map((goal) => {
-                const pct = Math.min(100, Math.round((goal.current / goal.target) * 100));
-                return (
-                  <div key={goal.label}>
-                    <div className="flex items-center justify-between text-xs mb-1.5">
-                      <span className="font-medium text-foreground">{goal.label}</span>
-                      <span className="text-muted-foreground tabular-nums">
-                        {goal.current} / {goal.target}
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-border overflow-hidden">
-                      <div
-                        className={cn(
-                          "h-full rounded-full transition-all duration-500",
-                          pct >= 100 ? "bg-success" : pct >= 50 ? "bg-primary" : "bg-warning"
-                        )}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Insights */}
-          <div>
-            <h3 className="text-[11px] font-semibold text-muted-foreground tracking-wider uppercase mb-3">Insights</h3>
-            <div className="space-y-2">
-              {insights.map((insight, i) => (
-                <div key={i} className="flex items-start gap-2.5 p-2.5 bg-muted/30 rounded-md">
-                  <span className="text-sm">{insight.emoji}</span>
-                  <span className="text-xs text-muted-foreground leading-relaxed">{insight.text}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          {!isLoading && rows.length === 0 && (
+            <p className="text-xs text-muted-foreground">No calls yet today. Stats update as you make calls.</p>
+          )}
         </div>
       </SheetContent>
     </Sheet>

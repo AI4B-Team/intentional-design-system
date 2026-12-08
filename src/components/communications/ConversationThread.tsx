@@ -261,42 +261,24 @@ export function ConversationThread({
       <div className="border-t border-border flex-shrink-0">
         <div className="px-5 py-2 flex items-center gap-2 border-b border-border/50">
           <button
-            onClick={() => {
-              const lastAi = [...contact.activities].reverse().find(a => a.aiSuggestion);
-              if (lastAi?.aiSuggestion) {
-                const actionText = lastAi.aiSuggestion.replace(/^[^\w]*/, '').slice(0, 100);
-                onMessageInputChange(actionText);
-                toast.info("AI directive loaded");
-              } else {
-                toast.info("No active directive");
-              }
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium text-primary bg-primary/5 border border-primary/15 hover:bg-primary/10 transition-colors"
+            disabled
+            title="Coming soon"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium text-primary bg-primary/5 border border-primary/15 opacity-50 cursor-not-allowed"
           >
             <Sparkles className="h-3 w-3" /> Follow Directive
           </button>
           <button
             onClick={() => {
-              onMessageInputChange("Based on comparable sales in the area, I'm looking at an offer range of $165k–$180k. Let me walk you through the numbers.");
-              toast.info("Offer range template inserted");
+              onMessageInputChange("I've put together an offer for your property and would like to walk you through the numbers. Do you have a few minutes?");
             }}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-border/50 transition-colors"
           >
             <FileText className="h-3 w-3" /> Insert Offer
           </button>
           <button
-            onClick={() => {
-              if (messageInput.trim()) {
-                toast.info("Rewriting with AI...");
-                setTimeout(() => {
-                  onMessageInputChange(messageInput.trim() + " — I'd love to discuss this further and find a solution that works for your timeline.");
-                  toast.success("Message enhanced");
-                }, 800);
-              } else {
-                toast.info("Type a message first");
-              }
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-border/50 transition-colors"
+            disabled
+            title="Coming soon"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium text-muted-foreground border border-border/50 opacity-50 cursor-not-allowed"
           >
             <Sparkles className="h-3 w-3" /> Rewrite
           </button>

@@ -12,10 +12,10 @@ export default defineConfig(({ mode }) => ({
       overlay: false,
     },
   },
-  plugins: [
+  plugins: ([
     react(),
     mode === "development" && componentTagger(),
-  ].filter(Boolean),
+  ].filter(Boolean) as unknown as import("vite").PluginOption[]),
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

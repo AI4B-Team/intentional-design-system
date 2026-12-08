@@ -107,7 +107,7 @@ export interface TransactionData {
 interface TransactionRoadmapContentProps {
   propertyAddress: string;
   propertyPrice: number;
-  onSave?: (data: TransactionData) => void;
+  onSave?: (data: TransactionData) => Promise<void> | void;
   initialData?: Partial<TransactionData>;
 }
 
@@ -200,20 +200,26 @@ export function TransactionRoadmapContent({
     data.strategyPhaseRefinance || data.strategyPhaseRepeat
   );
 
-  const handleAdvance = () => {
+  const handleAdvance = async () => {
     if (currentMilestone < 5) {
       setCurrentMilestone(prev => prev + 1);
       updateData({ currentMilestone: currentMilestone + 1 });
-      toast.success(`Milestone ${currentMilestone} completed!`);
     } else {
-      toast.success('All milestones completed! 🎉');
-      onSave?.(data);
+      if (onSave) {
+        await onSave(data);
+        toast.success('All milestones completed! 🎉');
+      }
     }
   };
 
-  const handleSave = () => {
-    onSave?.(data);
-    toast.success('Progress saved');
+  const handleSave = async () => {
+    if (!onSave) return;
+    try {
+      await onSave(data);
+      toast.success('Progress saved');
+    } catch (e) {
+      toast.error('Could not save progress', { description: (e as Error).message });
+    }
   };
 
   const getMilestoneIcon = (status: Milestone['status']) => {
@@ -319,29 +325,6 @@ export function TransactionRoadmapContent({
     </div>
   );
 }
-
-// Mock POF documents - simulating a user who has set up POF with a lender
-// In production, this would fetch from database
-const mockPofDocs: ProofOfFundsDoc[] = [
-  {
-    id: "pof-1",
-    file_name: "POF_FirstNational_500k.pdf",
-    file_url: "#",
-    amount: 500000,
-    lender_name: "First National Bank",
-    expiration_date: "2026-03-15",
-    is_active: true,
-  },
-  {
-    id: "pof-2",
-    file_name: "POF_PrivateMoney_250k.pdf",
-    file_url: "#",
-    amount: 250000,
-    lender_name: "Private Money Lender LLC",
-    expiration_date: "2026-04-20",
-    is_active: true,
-  },
-];
 
 // Milestone 1: Deal Team (Escrow/Title only - Lender/Agent already set in Offer phase)
 export function Milestone1DealTeam({ data, updateData }: { data: TransactionData; updateData: (updates: Partial<TransactionData>) => void }) {

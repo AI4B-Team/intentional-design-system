@@ -1,321 +1,148 @@
 import * as React from "react";
+import * as pdfjsLib from "pdfjs-dist";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import {
-  PenTool,
-  Type,
-  Calendar,
-  AlignLeft,
-  CheckSquare,
-  Paperclip,
-  Upload,
-  FileText,
-  X,
-  Trash2,
-  Move,
-} from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PenTool, Type, Calendar, AlignLeft, CheckSquare, Upload, FileText, X, Trash2, ChevronLeft, ChevronRight, Mail } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import {
-  FieldType,
-  DocumentField,
-  fieldTypeConfig,
-} from "@/types/document-fields";
-import { FieldToolbar } from "./FieldToolbar";
+import { FieldType, DocumentField, fieldTypeConfig } from "@/types/document-fields";
+import { recipientColor, type DraftRecipient } from "./signing-draft";
 
-const iconMap: Record<string, React.ElementType> = {
-  PenTool,
-  Type,
-  Calendar,
-  AlignLeft,
-  CheckSquare,
-  Paperclip,
-};
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+const iconMap: Record<string, React.ElementType> = { PenTool, Type, Calendar, AlignLeft, CheckSquare, Mail };
 
-interface DocumentFieldBuilderProps {
-  fields: DocumentField[];
-  onFieldsChange: (fields: DocumentField[]) => void;
-  documentName?: string;
+function PdfCanvas({ document, pageNumber, onRatio }: { document: PDFDocumentProxy; pageNumber: number; onRatio: (ratio: number) => void }) {
+  const ref = React.useRef<HTMLCanvasElement>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    let task: { cancel: () => void } | undefined;
+    document.getPage(pageNumber).then((page) => {
+      if (cancelled || !ref.current) return;
+      const viewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.5, 760 / viewport.width);
+      const scaled = page.getViewport({ scale });
+      const canvas = ref.current;
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.floor(scaled.width * ratio);
+      canvas.height = Math.floor(scaled.height * ratio);
+      canvas.style.width = `${scaled.width}px`;
+      canvas.style.height = `${scaled.height}px`;
+      onRatio(scaled.height / scaled.width);
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      task = page.render({ canvas, canvasContext: context, viewport: scaled, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] }) as unknown as { cancel: () => void };
+      return task;
+    }).catch((error: unknown) => { if (!cancelled) console.error("PDF page render failed", error); });
+    return () => { cancelled = true; task?.cancel(); };
+  }, [document, pageNumber, onRatio]);
+  return <canvas ref={ref} className="block h-auto w-full" aria-label={`PDF page ${pageNumber}`} />;
 }
 
-export function DocumentFieldBuilder({
-  fields,
-  onFieldsChange,
-  documentName,
-}: DocumentFieldBuilderProps) {
-  const [uploadedFile, setUploadedFile] = React.useState<File | null>(null);
+interface DocumentFieldBuilderProps {
+  file: File | null;
+  onFileChange: (file: File | null) => void;
+  onPageCount: (count: number) => void;
+  fields: DocumentField[];
+  onFieldsChange: (fields: DocumentField[]) => void;
+  recipients: DraftRecipient[];
+}
+
+export function DocumentFieldBuilder({ file, onFileChange, onPageCount, fields, onFieldsChange, recipients }: DocumentFieldBuilderProps) {
+  const [pdf, setPdf] = React.useState<PDFDocumentProxy | null>(null);
+  const [page, setPage] = React.useState(1);
+  const [ratio, setRatio] = React.useState(11 / 8.5);
   const [selectedFieldId, setSelectedFieldId] = React.useState<string | null>(null);
-  const [draggingFieldId, setDraggingFieldId] = React.useState<string | null>(null);
+  const [selectedRecipientId, setSelectedRecipientId] = React.useState("");
   const canvasRef = React.useRef<HTMLDivElement>(null);
+  const callbacksRef = React.useRef({ onFileChange, onPageCount });
+  callbacksRef.current = { onFileChange, onPageCount };
+  const participants = recipients.filter((recipient) => recipient.role !== "cc");
+  const selectedField = fields.find((field) => field.id === selectedFieldId) || null;
 
-  const selectedField = fields.find((f) => f.id === selectedFieldId) || null;
-
-  // ─── Add Field ─────────────────────────────────────────────
-  const handleAddField = (type: FieldType) => {
-    const config = fieldTypeConfig[type];
-    const newField: DocumentField = {
-      id: `field-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      type,
-      label: config.label,
-      x: 10 + (fields.length * 3) % 60,
-      y: 10 + (fields.length * 6) % 70,
-      width: config.defaultWidth,
-      height: config.defaultHeight,
-      page: 1,
-      required: type === "signature",
-      assignedTo: "recipient",
-    };
-    onFieldsChange([...fields, newField]);
-    setSelectedFieldId(newField.id);
-    toast.success(`${config.label} field added`);
-  };
-
-  const handleRemoveField = (id: string) => {
-    onFieldsChange(fields.filter((f) => f.id !== id));
-    if (selectedFieldId === id) setSelectedFieldId(null);
-  };
-
-  const handleToggleRequired = (id: string) => {
-    onFieldsChange(
-      fields.map((f) => (f.id === id ? { ...f, required: !f.required } : f))
-    );
-  };
-
-  const handleToggleAssignee = (id: string) => {
-    onFieldsChange(
-      fields.map((f) =>
-        f.id === id
-          ? { ...f, assignedTo: f.assignedTo === "recipient" ? "sender" : "recipient" }
-          : f
-      )
-    );
-  };
-
-  // ─── Drag on Canvas ───────────────────────────────────────
-  const handleCanvasMouseDown = (e: React.MouseEvent, fieldId: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDraggingFieldId(fieldId);
-    setSelectedFieldId(fieldId);
-
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const field = fields.find((f) => f.id === fieldId);
-    if (!field) return;
-
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const startFieldX = field.x;
-    const startFieldY = field.y;
-
-    const onMove = (ev: MouseEvent) => {
-      const dx = ((ev.clientX - startX) / rect.width) * 100;
-      const dy = ((ev.clientY - startY) / rect.height) * 100;
-      const newX = Math.max(0, Math.min(100 - field.width, startFieldX + dx));
-      const newY = Math.max(0, Math.min(100 - field.height, startFieldY + dy));
-      onFieldsChange(
-        fields.map((f) => (f.id === fieldId ? { ...f, x: newX, y: newY } : f))
-      );
-    };
-
-    const onUp = () => {
-      setDraggingFieldId(null);
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup", onUp);
-    };
-
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
-  };
-
-  // ─── File Upload ──────────────────────────────────────────
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  React.useEffect(() => {
+    if (!selectedRecipientId || !participants.some((item) => item.id === selectedRecipientId)) setSelectedRecipientId(participants[0]?.id || "");
+  }, [participants, selectedRecipientId]);
+  React.useEffect(() => {
+    let active = true;
+    setPdf(null);
     if (!file) return;
-    if (file.type !== "application/pdf") {
-      toast.error("Please upload a PDF file");
-      return;
-    }
-    if (file.size > 20 * 1024 * 1024) {
-      toast.error("File must be under 20MB");
-      return;
-    }
-    setUploadedFile(file);
-    toast.success(`Uploaded: ${file.name}`);
+    file.arrayBuffer().then((buffer) => pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise).then((document) => {
+      if (!active) return;
+      if (document.numPages > 200) throw new Error("too_many_pages");
+      setPdf(document); callbacksRef.current.onPageCount(document.numPages); setPage(1);
+    }).catch(() => { if (active) { toast.error("This PDF could not be opened"); callbacksRef.current.onFileChange(null); } });
+    return () => { active = false; };
+  }, [file]);
+
+  const upload = (next: File | undefined) => {
+    if (!next) return;
+    if (next.type !== "application/pdf") return toast.error("Please upload a PDF file");
+    if (next.size > 25 * 1024 * 1024) return toast.error("File must be 25MB or smaller");
+    onFieldsChange([]); onFileChange(next);
+  };
+  const addField = (type: FieldType, point?: { x: number; y: number }) => {
+    if (!selectedRecipientId) return toast.error("Add a signer before placing fields");
+    const config = fieldTypeConfig[type];
+    const recipient = recipients.find((item) => item.id === selectedRecipientId);
+    const next: DocumentField = {
+      id: crypto.randomUUID(), type, label: config.label,
+      x: Math.max(0, Math.min(100 - config.defaultWidth, point?.x ?? 12 + (fields.length * 5) % 55)),
+      y: Math.max(0, Math.min(100 - config.defaultHeight, point?.y ?? 12 + (fields.length * 7) % 65)),
+      width: config.defaultWidth, height: config.defaultHeight, page,
+      required: type === "signature", assignedTo: selectedRecipientId, recipientName: recipient?.name,
+    };
+    onFieldsChange([...fields, next]); setSelectedFieldId(next.id);
+  };
+  const updateField = (id: string, values: Partial<DocumentField>) => onFieldsChange(fields.map((field) => field.id === id ? { ...field, ...values } : field));
+  const moveField = (event: React.PointerEvent, field: DocumentField, resize = false) => {
+    event.preventDefault(); event.stopPropagation();
+    const rect = canvasRef.current?.getBoundingClientRect(); if (!rect) return;
+    const start = { x: event.clientX, y: event.clientY, field: { ...field } };
+    setSelectedFieldId(field.id);
+    const move = (next: PointerEvent) => {
+      const dx = (next.clientX - start.x) / rect.width * 100;
+      const dy = (next.clientY - start.y) / rect.height * 100;
+      updateField(field.id, resize ? {
+        width: Math.max(3, Math.min(100 - start.field.x, start.field.width + dx)),
+        height: Math.max(2, Math.min(100 - start.field.y, start.field.height + dy)),
+      } : {
+        x: Math.max(0, Math.min(100 - start.field.width, start.field.x + dx)),
+        y: Math.max(0, Math.min(100 - start.field.height, start.field.y + dy)),
+      });
+    };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   };
 
-  return (
-    <div className="flex gap-4 h-full">
-      {/* Toolbar */}
-      <FieldToolbar
-        onAddField={handleAddField}
-        fields={fields}
-        selectedFieldId={selectedFieldId}
-        onSelectField={setSelectedFieldId}
-        onRemoveField={handleRemoveField}
-      />
+  if (!file) return <label className="flex min-h-[420px] cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-border-subtle p-10 hover:border-brand/40 hover:bg-brand/5">
+    <Upload className="h-10 w-10 text-muted-foreground/60" /><div className="text-center"><p className="font-medium">Upload A PDF</p><p className="mt-1 text-sm text-muted-foreground">Click to browse · Max 25MB</p></div>
+    <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(event) => upload(event.target.files?.[0])} />
+  </label>;
 
-      {/* Canvas Area */}
-      <div className="flex-1 flex flex-col gap-3">
-        {/* Upload Zone / Document Preview */}
-        {!uploadedFile ? (
-          <label className="flex flex-col items-center justify-center gap-3 border-2 border-dashed border-border-subtle rounded-lg p-10 cursor-pointer hover:border-brand/40 hover:bg-brand/5 transition-colors min-h-[360px]">
-            <Upload className="h-10 w-10 text-muted-foreground/60" />
-            <div className="text-center">
-              <p className="font-medium text-foreground">Upload a PDF</p>
-              <p className="text-sm text-muted-foreground mt-1">
-                Drag & drop or click to browse · Max 20MB
-              </p>
-            </div>
-            <input
-              type="file"
-              accept=".pdf"
-              className="hidden"
-              onChange={handleFileUpload}
-            />
-          </label>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {/* File Info Bar */}
-            <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-secondary border border-border-subtle">
-              <FileText className="h-4 w-4 text-brand flex-shrink-0" />
-              <span className="text-sm font-medium text-foreground truncate flex-1">
-                {uploadedFile.name}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {(uploadedFile.size / 1024).toFixed(0)} KB
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6"
-                onClick={() => setUploadedFile(null)}
-              >
-                <X className="h-3 w-3" />
-              </Button>
-            </div>
-
-            {/* Document Canvas */}
-            <div
-              ref={canvasRef}
-              className="relative bg-card border border-border-subtle rounded-lg shadow-sm"
-              style={{ aspectRatio: "8.5 / 11", minHeight: 360 }}
-              onClick={() => setSelectedFieldId(null)}
-            >
-              {/* Simulated PDF page lines */}
-              <div className="absolute inset-0 p-8 pointer-events-none opacity-20">
-                {Array.from({ length: 24 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-px bg-muted-foreground/40 mb-4"
-                    style={{ width: `${60 + Math.random() * 35}%` }}
-                  />
-                ))}
-              </div>
-
-              {/* Document title */}
-              {documentName && (
-                <div className="absolute top-6 left-8 right-8 pointer-events-none">
-                  <div className="h-3 bg-muted-foreground/20 rounded w-2/3 mb-3" />
-                  <div className="h-2 bg-muted-foreground/10 rounded w-1/2" />
-                </div>
-              )}
-
-              {/* Placed Fields */}
-              {fields.map((field) => {
-                const config = fieldTypeConfig[field.type];
-                const Icon = iconMap[config.icon] || PenTool;
-                const isSelected = selectedFieldId === field.id;
-                const isDragging = draggingFieldId === field.id;
-
-                return (
-                  <div
-                    key={field.id}
-                    className={cn(
-                      "absolute border-2 rounded-md flex items-center gap-1.5 px-2 py-1 cursor-move select-none transition-shadow text-xs",
-                      config.color,
-                      isSelected && "ring-2 ring-brand ring-offset-1 shadow-md",
-                      isDragging && "opacity-80 shadow-lg"
-                    )}
-                    style={{
-                      left: `${field.x}%`,
-                      top: `${field.y}%`,
-                      width: `${field.width}%`,
-                      height: `${field.height}%`,
-                      minHeight: 24,
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedFieldId(field.id);
-                    }}
-                    onMouseDown={(e) => handleCanvasMouseDown(e, field.id)}
-                  >
-                    <Icon className="h-3 w-3 flex-shrink-0" />
-                    <span className="truncate font-medium">{config.label}</span>
-                    {field.required && (
-                      <span className="text-destructive font-bold">*</span>
-                    )}
-                  </div>
-                );
-              })}
-
-              {fields.length === 0 && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <p className="text-sm text-muted-foreground/60">
-                    Click "Add Fields" to place signature fields on the document
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Selected Field Properties */}
-        {selectedField && (
-          <div className="flex items-center gap-4 px-3 py-2 rounded-lg bg-surface-secondary border border-border-subtle">
-            <span className="text-sm font-medium text-foreground">
-              {fieldTypeConfig[selectedField.type].label}
-            </span>
-
-            <div className="flex items-center gap-2 ml-auto">
-              <div className="flex items-center gap-1.5">
-                <Label htmlFor="field-required" className="text-xs">
-                  Required
-                </Label>
-                <Switch
-                  id="field-required"
-                  checked={selectedField.required}
-                  onCheckedChange={() => handleToggleRequired(selectedField.id)}
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5 ml-3">
-                <Label htmlFor="field-assignee" className="text-xs">
-                  Sender
-                </Label>
-                <Switch
-                  id="field-assignee"
-                  checked={selectedField.assignedTo === "sender"}
-                  onCheckedChange={() => handleToggleAssignee(selectedField.id)}
-                />
-              </div>
-
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 text-destructive hover:text-destructive ml-2"
-                onClick={() => handleRemoveField(selectedField.id)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
-        )}
+  return <div className="space-y-3">
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-surface-secondary px-3 py-2">
+      <FileText className="h-4 w-4 text-brand" /><span className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</span><span className="text-xs text-muted-foreground">{pdf?.numPages || "…"} pages</span>
+      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { onFileChange(null); onFieldsChange([]); }}><X className="h-4 w-4" /></Button>
+    </div>
+    <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
+      <div className="space-y-4">
+        <div className="space-y-2"><Label>Fields For</Label><Select value={selectedRecipientId} onValueChange={setSelectedRecipientId}><SelectTrigger><SelectValue placeholder="Select recipient" /></SelectTrigger><SelectContent>{participants.map((recipient) => <SelectItem key={recipient.id} value={recipient.id}>{recipient.name} · {recipient.role}</SelectItem>)}</SelectContent></Select></div>
+        <div><p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Add Fields</p><div className="grid grid-cols-2 gap-1 lg:grid-cols-1">{(Object.keys(fieldTypeConfig) as FieldType[]).map((type) => { const Icon = iconMap[fieldTypeConfig[type].icon] || PenTool; return <Button key={type} draggable variant="ghost" size="sm" className="justify-start gap-2" onDragStart={(event) => event.dataTransfer.setData("application/x-esign-field", type)} onClick={() => addField(type)}><Icon className="h-4 w-4" />{fieldTypeConfig[type].label}</Button>; })}</div></div>
+        {fields.length > 0 && <div><p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Placed ({fields.length})</p><div className="max-h-48 space-y-1 overflow-y-auto">{fields.map((field) => <button key={field.id} onClick={() => { setSelectedFieldId(field.id); setPage(field.page); }} className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs", selectedFieldId === field.id ? "bg-brand/10 text-brand" : "hover:bg-muted")}><span className="min-w-0 flex-1 truncate">{fieldTypeConfig[field.type].label} · {field.recipientName || recipients.find((item) => item.id === field.assignedTo)?.name}</span><Badge variant="outline" className="text-[9px]">P{field.page}</Badge></button>)}</div></div>}
+      </div>
+      <div className="min-w-0 space-y-3">
+        <div className="flex items-center justify-center gap-3"><Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft className="h-4 w-4" /></Button><span className="text-sm">Page {page} of {pdf?.numPages || "…"}</span><Button variant="outline" size="icon" className="h-8 w-8" disabled={!pdf || page >= pdf.numPages} onClick={() => setPage((value) => value + 1)}><ChevronRight className="h-4 w-4" /></Button></div>
+        <div ref={canvasRef} className="relative mx-auto w-full max-w-[760px] overflow-hidden border border-border-subtle bg-card shadow-sm" style={{ aspectRatio: 1 / ratio }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const type = event.dataTransfer.getData("application/x-esign-field") as FieldType; if (!fieldTypeConfig[type]) return; const rect = event.currentTarget.getBoundingClientRect(); addField(type, { x: (event.clientX - rect.left) / rect.width * 100, y: (event.clientY - rect.top) / rect.height * 100 }); }}>
+          {pdf && <PdfCanvas document={pdf} pageNumber={page} onRatio={setRatio} />}
+          {fields.filter((field) => field.page === page).map((field) => { const Icon = iconMap[fieldTypeConfig[field.type].icon] || PenTool; const colors = recipientColor(recipients, field.assignedTo); return <div key={field.id} className={cn("absolute flex cursor-move select-none items-center gap-1 rounded border-2 px-1 text-[10px]", colors.field, selectedFieldId === field.id && "z-10 ring-2 ring-brand ring-offset-1")} style={{ left: `${field.x}%`, top: `${field.y}%`, width: `${field.width}%`, height: `${field.height}%`, minHeight: 24 }} onPointerDown={(event) => moveField(event, field)}><Icon className="h-3 w-3 shrink-0" /><span className="truncate">{fieldTypeConfig[field.type].label}</span>{field.required && <span>*</span>}<button aria-label="Resize field" className="absolute bottom-0 right-0 h-3 w-3 cursor-se-resize border-l border-t border-current" onPointerDown={(event) => moveField(event, field, true)} /></div>; })}
+        </div>
+        {selectedField && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border-subtle bg-surface-secondary p-3"><span className="text-sm font-medium">{fieldTypeConfig[selectedField.type].label}</span><Badge variant="outline">{recipients.find((item) => item.id === selectedField.assignedTo)?.name}</Badge><Label className="ml-auto flex items-center gap-2 text-xs">Required<Switch checked={selectedField.required} onCheckedChange={(required) => updateField(selectedField.id, { required })} /></Label><Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => { onFieldsChange(fields.filter((field) => field.id !== selectedField.id)); setSelectedFieldId(null); }}><Trash2 className="h-4 w-4" /></Button></div>}
       </div>
     </div>
-  );
+  </div>;
 }

@@ -65,7 +65,7 @@ export function useDialer() {
       
       if (data?.code === 'TWILIO_NOT_CONFIGURED') {
         setState(prev => ({ ...prev, isReady: true, isConfigured: false }));
-        toast.info('Dialer ready (demo mode - Twilio not configured)');
+        toast.info("Calling isn't set up yet: connect Twilio in Settings");
         return;
       }
 
@@ -90,6 +90,11 @@ export function useDialer() {
       return null;
     }
 
+    if (!state.isConfigured) {
+      toast.error("Calling isn't set up yet: connect Twilio in Settings");
+      return null;
+    }
+
     setState(prev => ({ ...prev, callStatus: 'connecting' }));
 
     try {
@@ -107,7 +112,7 @@ export function useDialer() {
       if (error) throw error;
 
       if (data?.code === 'TWILIO_NOT_CONFIGURED') {
-        toast.error('Twilio is not configured. Add API keys to enable calling.');
+        toast.error("Calling isn't set up yet: connect Twilio in Settings");
         setState(prev => ({ ...prev, callStatus: 'idle' }));
         return null;
       }
@@ -116,6 +121,10 @@ export function useDialer() {
         toast.error('Cannot call - number is on Do Not Call list');
         setState(prev => ({ ...prev, callStatus: 'idle' }));
         return null;
+      }
+
+      if (!data?.callId || !data?.twilioSid) {
+        throw new Error(data?.error || 'Calling did not start. Please try again.');
       }
 
       setState(prev => ({
@@ -145,7 +154,7 @@ export function useDialer() {
       setState(prev => ({ ...prev, callStatus: 'idle' }));
       return null;
     }
-  }, [state.isReady, organizationId]);
+  }, [state.isReady, state.isConfigured, organizationId]);
 
   // Poll call status
   const pollCallStatus = useCallback((callId: string) => {

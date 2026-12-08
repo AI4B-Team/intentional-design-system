@@ -17,8 +17,8 @@ import {
 import { cn } from "@/lib/utils";
 import { DealRiskBar } from "@/components/marketplace-deals/DealRiskBar";
 import { PropertySummaryHeader } from "./PropertySummaryHeader";
-import { calculateEstimatedRent } from "@/lib/rent-calculations";
-import type { MarketplaceDeal } from "@/hooks/useMockDeals";
+import type { MarketplaceDeal } from "@/hooks/useMarketplaceDeals";
+import { useMedianRent } from "./PropertySummaryHeader";
 
 interface AnalysisTabProps {
   deal: MarketplaceDeal;
@@ -255,8 +255,25 @@ function MaoCalculatorCard({ arv, defaultRepairs }: { arv: number; defaultRepair
 }
 
 export function AnalysisTab({ deal, viewMode }: AnalysisTabProps) {
-  // Fix & Flip calculations
-  const estRepairs = 20000;
+  const medianRent = useMedianRent(deal.propertyId);
+  if (deal.arv == null || deal.price == null || (viewMode === "hold" && medianRent == null)) {
+    return (
+      <div className="space-y-6">
+        <PropertySummaryHeader deal={deal} viewMode={viewMode} />
+        <Card className="p-6 text-sm text-muted-foreground text-center">
+          {deal.arv == null || deal.price == null
+            ? "Add an asking price and ARV to this deal (or select comps) to run the analysis."
+            : "Add rental comps for this property to run the rental analysis."}
+        </Card>
+      </div>
+    );
+  }
+  return <AnalysisBody deal={deal} viewMode={viewMode} estRent={medianRent ?? 0} />;
+}
+
+function AnalysisBody({ deal, viewMode, estRent }: AnalysisTabProps & { estRent: number }) {
+  // Fix & Flip calculations — repairs come from the deal; percentages are standard, editable assumptions
+  const estRepairs = deal.repairEstimate ?? 0;
   const holdingCosts = 8000;
   const closingCosts = Math.round(deal.arv * 0.06);
   const agentCommission = Math.round(deal.arv * 0.05);
@@ -265,7 +282,6 @@ export function AnalysisTab({ deal, viewMode }: AnalysisTabProps) {
   const roi = Math.round((profit / (deal.price + estRepairs)) * 100);
 
   // Rental calculations - use consistent rent estimate
-  const estRent = calculateEstimatedRent(deal.sqft).monthlyRent;
   const propertyTax = Math.round((deal.price * 0.012) / 12);
   const insurance = Math.round((deal.price * 0.005) / 12);
   const mortgage = Math.round((deal.price * 0.8) * (0.07 / 12) / (1 - Math.pow(1 + 0.07 / 12, -360)));

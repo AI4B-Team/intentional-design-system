@@ -1,91 +1,96 @@
-import React from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Calendar, Clock, MapPin, Phone, User, Plus, ChevronLeft, ChevronRight } from "lucide-react";
-import { format, startOfWeek, addDays, isSameDay, isToday, addWeeks, subWeeks } from "date-fns";
-
-// Mock appointments data
-const mockAppointments = [
-  {
-    id: "1",
-    title: "Property Walkthrough",
-    property: "123 Oak Street, Austin TX",
-    contact: "John Smith",
-    phone: "(512) 555-1234",
-    date: new Date(),
-    time: "10:00 AM",
-    duration: 60,
-    type: "walkthrough",
-    status: "confirmed",
-  },
-  {
-    id: "2",
-    title: "Seller Meeting",
-    property: "456 Elm Ave, Round Rock TX",
-    contact: "Mary Johnson",
-    phone: "(512) 555-5678",
-    date: new Date(),
-    time: "2:00 PM",
-    duration: 30,
-    type: "meeting",
-    status: "pending",
-  },
-  {
-    id: "3",
-    title: "Contractor Walkthrough",
-    property: "789 Pine Blvd, Cedar Park TX",
-    contact: "Bob Builder",
-    phone: "(512) 555-9012",
-    date: addDays(new Date(), 1),
-    time: "9:00 AM",
-    duration: 90,
-    type: "contractor",
-    status: "confirmed",
-  },
-  {
-    id: "4",
-    title: "Closing",
-    property: "321 Maple Dr, Pflugerville TX",
-    contact: "Title Company",
-    phone: "(512) 555-3456",
-    date: addDays(new Date(), 2),
-    time: "1:00 PM",
-    duration: 120,
-    type: "closing",
-    status: "confirmed",
-  },
-];
-
-const typeColors: Record<string, string> = {
-  walkthrough: "bg-info/10 text-info border-info/30",
-  meeting: "bg-warning/10 text-warning border-warning/30",
-  contractor: "bg-accent/10 text-accent border-accent/30",
-  closing: "bg-success/10 text-success border-success/30",
-};
-
-const statusColors: Record<string, string> = {
-  confirmed: "bg-success/10 text-success",
-  pending: "bg-warning/10 text-warning",
-  cancelled: "bg-destructive/10 text-destructive",
-};
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  List,
+  Plus,
+  Search,
+} from "lucide-react";
+import {
+  addDays,
+  addWeeks,
+  format,
+  isSameDay,
+  startOfWeek,
+  subWeeks,
+} from "date-fns";
+import { useAppointments } from "@/hooks/useAppointments";
+import { AppointmentEditor } from "@/components/appointments/AppointmentEditor";
+import {
+  AppointmentList,
+  type EditorMode,
+} from "@/components/appointments/AppointmentList";
+import {
+  appointmentStats,
+  appointmentTitle,
+  filterAppointments,
+  label,
+  type Appointment,
+  type AppointmentView,
+} from "@/components/appointments/appointment-helpers";
 
 export default function Appointments() {
-  const [currentWeekStart, setCurrentWeekStart] = React.useState(() => 
-    startOfWeek(new Date(), { weekStartsOn: 0 })
+  const query = useAppointments();
+  const [params, setParams] = useSearchParams();
+  const [view, setView] = useState<AppointmentView>("upcoming");
+  const [search, setSearch] = useState("");
+  const [type, setType] = useState("all");
+  const [layout, setLayout] = useState<"week" | "list">("week");
+  const [week, setWeek] = useState(() => startOfWeek(new Date()));
+  const [editor, setEditor] = useState<{
+    appointment?: Appointment;
+    mode?: EditorMode;
+  } | null>(null);
+  const rows = useMemo(() => query.data || [], [query.data]);
+  const stats = appointmentStats(rows);
+  const filtered = useMemo(
+    () => filterAppointments(rows, view, search, type),
+    [rows, view, search, type],
   );
-
-  const weekDays = React.useMemo(() => {
-    return Array.from({ length: 7 }, (_, i) => addDays(currentWeekStart, i));
-  }, [currentWeekStart]);
-
-  const getAppointmentsForDay = (date: Date) => {
-    return mockAppointments.filter(apt => isSameDay(apt.date, date));
+  const types = [
+    ...new Set(
+      rows.map((a) => a.appointment_type).filter((t): t is string => !!t),
+    ),
+  ];
+  const appointmentId = params.get("appointment");
+  const openedId = useRef<string | null>(null);
+  const requestedAction = params.get("action");
+  useEffect(() => {
+    if (!appointmentId) {
+      openedId.current = null;
+      return;
+    }
+    if (!query.data || openedId.current === appointmentId) return;
+    const a = query.data.find((r) => r.id === appointmentId);
+    if (a) {
+      openedId.current = appointmentId;
+      setEditor({
+        appointment: a,
+        mode: requestedAction === "complete" ? "complete" : "edit",
+      });
+    }
+  }, [appointmentId, query.data, requestedAction]);
+  const close = () => {
+    setEditor(null);
+    if (appointmentId) {
+      const next = new URLSearchParams(params);
+      next.delete("appointment");
+      next.delete("action");
+      setParams(next, { replace: true });
+    }
   };
-
-  const todaysAppointments = mockAppointments.filter(apt => isSameDay(apt.date, new Date()));
-
   return (
     <AppLayout
       breadcrumbs={[
@@ -93,245 +98,221 @@ export default function Appointments() {
         { label: "Appointments" },
       ]}
     >
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold">Appointments</h1>
-            <p className="text-muted-foreground">
-              Manage your property walkthroughs, meetings, and closings
-            </p>
-          </div>
-          <Button>
-            <Plus className="h-4 w-4 mr-2" />
+      <div className="space-y-6 min-w-0">
+        <header className="flex flex-wrap justify-between gap-4 items-center">
+          <h1 className="text-2xl font-bold">Appointments</h1>
+          <Button onClick={() => setEditor({})} disabled={query.isLoading}>
+            <Plus className="h-4 w-4" />
             New Appointment
           </Button>
-        </div>
-
-        {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                  <Calendar className="h-5 w-5 text-primary" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">{todaysAppointments.length}</p>
-                  <p className="text-xs text-muted-foreground">Today</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-lg bg-info/10 flex items-center justify-center">
-                  <MapPin className="h-5 w-5 text-info" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">
-                    {mockAppointments.filter(a => a.type === "walkthrough").length}
-                  </p>
-                  <p className="text-xs text-muted-foreground">Walkthroughs</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-lg bg-warning/10 flex items-center justify-center">
-                  <Clock className="h-5 w-5 text-warning" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">
-                    {mockAppointments.filter(a => a.status === "pending").length}
-                  </p>
-                  <p className="text-xs text-muted-foreground">Pending</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-lg bg-success/10 flex items-center justify-center">
-                  <User className="h-5 w-5 text-success" />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold">
-                    {mockAppointments.filter(a => a.type === "closing").length}
-                  </p>
-                  <p className="text-xs text-muted-foreground">Closings</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Week Calendar */}
-        <Card>
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-lg">Week View</CardTitle>
-              <div className="flex items-center gap-2">
-                <Button 
-                  variant="outline" 
-                  size="icon"
-                  onClick={() => setCurrentWeekStart(subWeeks(currentWeekStart, 1))}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="text-sm font-medium min-w-[200px] text-center">
-                  {format(currentWeekStart, "MMM d")} - {format(addDays(currentWeekStart, 6), "MMM d, yyyy")}
-                </span>
-                <Button 
-                  variant="outline" 
-                  size="icon"
-                  onClick={() => setCurrentWeekStart(addWeeks(currentWeekStart, 1))}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
+        </header>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            { name: "Today", value: stats.today },
+            { name: "This Week", value: stats.week },
+            { name: "Completed", value: stats.completed },
+            { name: "No-Show Rate", value: `${stats.noShowRate}%` },
+          ].map((s) => (
+            <div key={s.name} className="border-b border-border pb-4">
+              <p className="text-2xl font-semibold tabular-nums">
+                {query.isLoading || query.isError ? "—" : s.value}
+              </p>
+              <p className="text-sm text-muted-foreground">{s.name}</p>
             </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-7 gap-2">
-              {weekDays.map((day) => {
-                const dayAppointments = getAppointmentsForDay(day);
-                const dayIsToday = isToday(day);
-
-                return (
-                  <div
-                    key={day.toISOString()}
-                    className={`min-h-[120px] p-2 rounded-lg border ${
-                      dayIsToday ? "bg-primary/5 border-primary/30" : "bg-muted/30 border-border"
-                    }`}
-                  >
-                    <div className={`text-xs font-medium mb-2 ${dayIsToday ? "text-primary" : "text-muted-foreground"}`}>
-                      <div>{format(day, "EEE")}</div>
-                      <div className={`text-lg font-bold ${dayIsToday ? "text-primary" : "text-foreground"}`}>
-                        {format(day, "d")}
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      {dayAppointments.slice(0, 3).map((apt) => (
+          ))}
+        </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                "upcoming",
+                "today",
+                "past",
+                "cancelled",
+                "all",
+              ] as AppointmentView[]
+            ).map((v) => (
+              <Button
+                key={v}
+                size="sm"
+                variant={view === v ? "default" : "outline"}
+                aria-pressed={view === v}
+                onClick={() => setView(v)}
+              >
+                {label(v)}
+              </Button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+              <Input
+                className="pl-9"
+                aria-label="Search Appointments"
+                placeholder="Search appointments…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <Select value={type} onValueChange={setType}>
+              <SelectTrigger
+                className="w-44"
+                aria-label="Filter Appointment Type"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Types</SelectItem>
+                {types.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {label(t)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              variant={layout === "week" ? "default" : "outline"}
+              size="icon"
+              aria-label="Week View"
+              title="Week View"
+              onClick={() => setLayout("week")}
+            >
+              <Calendar className="h-4 w-4" />
+            </Button>
+            <Button
+              variant={layout === "list" ? "default" : "outline"}
+              size="icon"
+              aria-label="List View"
+              title="List View"
+              onClick={() => setLayout("list")}
+            >
+              <List className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          In-App Reminders Only · Email/SMS Reminders Need Configuration
+        </p>
+        {query.isLoading ? (
+          <p role="status">Loading Appointments…</p>
+        ) : query.isError ? (
+          <div role="alert" className="space-y-2">
+            <p className="text-destructive">
+              Unable To Load Appointments: {query.error.message}
+            </p>
+            <Button variant="outline" onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <>
+            {layout === "week" && (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-lg font-semibold">Week View</h2>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      aria-label="Previous Week"
+                      onClick={() => setWeek(subWeeks(week, 1))}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+                    <span className="text-sm tabular-nums">
+                      {format(week, "MMM d")} –{" "}
+                      {format(addDays(week, 6), "MMM d, yyyy")}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      aria-label="Next Week"
+                      onClick={() => setWeek(addWeeks(week, 1))}
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <div className="grid grid-cols-7 gap-2 min-w-[700px]">
+                    {Array.from({ length: 7 }, (_, i) => addDays(week, i)).map(
+                      (day) => (
                         <div
-                          key={apt.id}
-                          className={`text-[10px] p-1.5 rounded border ${typeColors[apt.type]}`}
+                          key={day.toISOString()}
+                          className="min-h-[140px] border border-border rounded-lg p-2"
                         >
-                          <div className="font-medium truncate">{apt.time}</div>
-                          <div className="truncate opacity-80">{apt.title}</div>
+                          <p className="text-sm font-medium mb-2">
+                            {format(day, "EEE d")}
+                          </p>
+                          {filtered
+                            .filter((a) =>
+                              isSameDay(new Date(a.scheduled_time), day),
+                            )
+                            .map((a) => (
+                              <Button
+                                key={a.id}
+                                variant="ghost"
+                                className="w-full h-auto text-left whitespace-normal justify-start px-1 py-2 text-xs"
+                                onClick={() => setEditor({ appointment: a })}
+                              >
+                                <span className="min-w-0">
+                                  <span className="block tabular-nums">
+                                    {format(
+                                      new Date(a.scheduled_time),
+                                      "h:mm a",
+                                    )}
+                                  </span>
+                                  <span className="block break-words">
+                                    {appointmentTitle(a)}
+                                  </span>
+                                </span>
+                              </Button>
+                            ))}
                         </div>
-                      ))}
-                      {dayAppointments.length > 3 && (
-                        <div className="text-[10px] text-muted-foreground text-center">
-                          +{dayAppointments.length - 3} more
-                        </div>
-                      )}
-                    </div>
+                      ),
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Today's Appointments List */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Today's Schedule</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {todaysAppointments.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <Calendar className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                <p>No appointments scheduled for today</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {todaysAppointments.map((apt) => (
-                  <div
-                    key={apt.id}
-                    className="flex items-start gap-4 p-4 rounded-lg border bg-card hover:shadow-sm transition-shadow"
-                  >
-                    <div className={`p-3 rounded-lg ${typeColors[apt.type]}`}>
-                      <Clock className="h-5 w-5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <h4 className="font-semibold">{apt.title}</h4>
-                        <Badge className={statusColors[apt.status]} variant="secondary">
-                          {apt.status}
-                        </Badge>
-                      </div>
-                      <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                        <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {apt.time} ({apt.duration} min)
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <MapPin className="h-3 w-3" />
-                          {apt.property}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
-                        <span className="flex items-center gap-1">
-                          <User className="h-3 w-3" />
-                          {apt.contact}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Phone className="h-3 w-3" />
-                          {apt.phone}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button variant="outline" size="sm">
-                        Reschedule
-                      </Button>
-                      <Button size="sm">
-                        Start
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                </div>
+              </section>
             )}
-          </CardContent>
-        </Card>
-
-        {/* Upcoming Appointments */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Upcoming</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {mockAppointments
-                .filter(apt => apt.date > new Date())
-                .sort((a, b) => a.date.getTime() - b.date.getTime())
-                .map((apt) => (
-                  <div
-                    key={apt.id}
-                    className="flex items-center gap-4 p-3 rounded-lg border bg-muted/30"
+            <section className="space-y-3">
+              <h2 className="text-lg font-semibold">
+                {label(view)} Appointments{" "}
+                <span className="text-muted-foreground tabular-nums">
+                  ({filtered.length})
+                </span>
+              </h2>
+              {filtered.length ? (
+                <AppointmentList
+                  rows={filtered}
+                  onEdit={(appointment, mode) =>
+                    setEditor({ appointment, mode })
+                  }
+                />
+              ) : (
+                <div className="py-10 text-center text-muted-foreground">
+                  <Calendar className="h-10 w-10 mx-auto mb-3" />
+                  <p>No Appointments Match These Filters.</p>
+                  <Button
+                    className="mt-4"
+                    variant="outline"
+                    onClick={() => setEditor({})}
                   >
-                    <div className={`p-2 rounded-lg ${typeColors[apt.type]}`}>
-                      <Calendar className="h-4 w-4" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="font-medium">{apt.title}</div>
-                      <div className="text-sm text-muted-foreground">
-                        {format(apt.date, "EEE, MMM d")} at {apt.time}
-                      </div>
-                    </div>
-                    <div className="text-sm text-muted-foreground">{apt.property}</div>
-                  </div>
-                ))}
-            </div>
-          </CardContent>
-        </Card>
+                    Schedule Appointment
+                  </Button>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+        {editor && (
+          <AppointmentEditor
+            {...editor}
+            initialProperty={params.get("property") || undefined}
+            initialContact={params.get("contact") || undefined}
+            onClose={close}
+          />
+        )}
       </div>
     </AppLayout>
   );

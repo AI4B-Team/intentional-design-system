@@ -1,421 +1,168 @@
 import * as React from "react";
-
+import { PDFDocument } from "pdf-lib";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Send, FileText, ArrowRight, ArrowLeft, Sparkles, Building2 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { TemplateLibrary } from "@/components/signatures/TemplateLibrary";
-import { VariableFillForm } from "@/components/signatures/VariableFillForm";
-import { SignatureTemplate } from "@/types/signature-templates";
-import { DocumentFieldBuilder } from "@/components/signatures/DocumentFieldBuilder";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Send, ArrowRight, ArrowLeft, FileText, Loader2, Save, Building2 } from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
+import { useCurrentOrganizationId } from "@/hooks/useOrganizationId";
+import { DocumentFieldBuilder } from "./DocumentFieldBuilder";
 import { DocumentField } from "@/types/document-fields";
-import { SignerManager } from "@/components/signatures/SignerManager";
-import { SigningWorkflow } from "@/types/signing-workflow";
-import { DealPicker, DealData } from "@/components/signatures/DealPicker";
-import { SignerAuthConfigPanel } from "@/components/signatures/SignerAuthentication";
-import type { SignerAuthConfig } from "@/components/signatures/SignerAuthentication";
-import { AI_MODE_CONFIG, AIActionMode, SendStep } from "./signature-request-types";
+import { SignerManager } from "./SignerManager";
+import { DealPicker, type DealData } from "./DealPicker";
+import { invokeEsign } from "./useEsignData";
+import type { SignatureRequest, SendStep } from "./signature-request-types";
+import type { EsignTemplate, SigningLink } from "./esign-types";
+import type { DraftRecipient } from "./signing-draft";
 
-interface RecipientInfo {
-  recipientName: string;
-  recipientEmail: string;
-  propertyAddress: string;
-}
+const steps: Array<{ id: SendStep; label: string }> = [
+  { id: "document", label: "Document" }, { id: "signers", label: "Recipients" },
+  { id: "fields", label: "Fields" }, { id: "review", label: "Review" },
+];
 
 interface SendFlowDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  sendStep: SendStep;
-  setSendStep: (step: SendStep) => void;
-  selectedDeal: DealData | null;
-  onSelectDeal: (deal: DealData) => void;
-  selectedTemplate: SignatureTemplate | null;
-  setSelectedTemplate: (template: SignatureTemplate | null) => void;
-  onSelectTemplate: (template: SignatureTemplate) => void;
-  variableValues: Record<string, string>;
-  setVariableValues: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  onVariablesNext: () => void;
-  documentFields: DocumentField[];
-  setDocumentFields: (fields: DocumentField[]) => void;
-  onFieldsNext: () => void;
-  sendWorkflow: SigningWorkflow;
-  setSendWorkflow: (workflow: SigningWorkflow) => void;
-  onSignersNext: () => void;
-  authConfig: SignerAuthConfig;
-  setAuthConfig: (config: SignerAuthConfig) => void;
-  sendAiMode: AIActionMode;
-  setSendAiMode: (mode: AIActionMode) => void;
-  recipientInfo: RecipientInfo;
-  setRecipientInfo: (info: RecipientInfo) => void;
-  onSend: () => void;
+  onSaved: () => void;
+  draft?: SignatureRequest | null;
+  template?: EsignTemplate | null;
+  onEmailLinks: (links: SigningLink[]) => void;
 }
 
-export function SendFlowDialog({
-  isOpen,
-  onClose,
-  sendStep,
-  setSendStep,
-  selectedDeal,
-  onSelectDeal,
-  selectedTemplate,
-  setSelectedTemplate,
-  onSelectTemplate,
-  variableValues,
-  setVariableValues,
-  onVariablesNext,
-  documentFields,
-  setDocumentFields,
-  onFieldsNext,
-  sendWorkflow,
-  setSendWorkflow,
-  onSignersNext,
-  authConfig,
-  setAuthConfig,
-  sendAiMode,
-  setSendAiMode,
-  recipientInfo,
-  setRecipientInfo,
-  onSend,
-}: SendFlowDialogProps) {
-  return (
-    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className={cn(
-        sendStep === "template" || sendStep === "fields" || sendStep === "deal" ? "sm:max-w-[900px]" : "sm:max-w-[600px]"
-      )}>
-        {/* Step: Select Deal */}
-        {sendStep === "deal" && (
-          <>
-            <DialogHeader>
-              <DialogTitle>Build from Deal</DialogTitle>
-              <DialogDescription>Select a property from your pipeline to auto-fill document fields, or skip to start fresh.</DialogDescription>
-            </DialogHeader>
-            <div className="flex-1 overflow-y-auto min-h-0 py-4 px-6">
-              <DealPicker onSelect={onSelectDeal} selectedDealId={selectedDeal?.id} />
-            </div>
-            <DialogFooter className="flex justify-between">
-              <Button variant="outline" onClick={onClose}>Cancel</Button>
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setSendStep("template")}>
-                  Skip — No Deal
-                </Button>
-                {selectedDeal && (
-                  <Button onClick={() => setSendStep("template")} className="gap-2">
-                    Continue with {selectedDeal.address.split(",")[0]}
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                )}
-              </div>
-            </DialogFooter>
-          </>
-        )}
+export function SendFlowDialog({ isOpen, onClose, onSaved, draft, template, onEmailLinks }: SendFlowDialogProps) {
+  const { user } = useAuth();
+  const organizationId = useCurrentOrganizationId();
+  const [step, setStep] = React.useState<SendStep>("document");
+  const [envelopeId, setEnvelopeId] = React.useState<string | null>(null);
+  const [file, setFile] = React.useState<File | null>(null);
+  const [fileDirty, setFileDirty] = React.useState(false);
+  const [pageCount, setPageCount] = React.useState(0);
+  const [sourcePath, setSourcePath] = React.useState("");
+  const [recipients, setRecipients] = React.useState<DraftRecipient[]>([]);
+  const [fields, setFields] = React.useState<DocumentField[]>([]);
+  const [signingOrder, setSigningOrder] = React.useState<"sequential" | "parallel">("sequential");
+  const [selfSignMode, setSelfSignMode] = React.useState<"none" | "auto" | "manual">("none");
+  const [selectedDeal, setSelectedDeal] = React.useState<DealData | null>(null);
+  const [title, setTitle] = React.useState("");
+  const [message, setMessage] = React.useState("");
+  const [expirationDays, setExpirationDays] = React.useState(30);
+  const [reminderDays, setReminderDays] = React.useState(2);
+  const [saving, setSaving] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
+  const initialized = React.useRef("");
+  const senderName = String(user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Sender");
 
-        {/* Step: Choose Template */}
-        {sendStep === "template" && (
-          <>
-            <DialogHeader>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSendStep("deal")}>
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-                <div>
-                  <DialogTitle>Choose a Template</DialogTitle>
-                  <DialogDescription>
-                    {selectedDeal
-                      ? `Deal: ${selectedDeal.address} — Select a template to auto-fill.`
-                      : "Select a document template or start from scratch."}
-                  </DialogDescription>
-                </div>
-              </div>
-            </DialogHeader>
-            {selectedDeal && (
-              <div className="mx-6 mb-2 flex items-center gap-2 text-xs text-brand bg-brand/5 border border-brand/20 rounded-lg px-3 py-2">
-                <Building2 className="h-3.5 w-3.5" />
-                <span className="font-medium">{selectedDeal.address}</span>
-                <span className="text-muted-foreground">· {selectedDeal.ownerName || "No owner"}</span>
-                <span className="text-muted-foreground">· {selectedDeal.status?.replace(/_/g, " ")}</span>
-              </div>
-            )}
-            <div className="flex-1 overflow-y-auto min-h-0 py-4 px-6">
-              <TemplateLibrary onSelectTemplate={onSelectTemplate} compact />
-            </div>
-            <DialogFooter className="flex justify-between">
-              <Button variant="outline" onClick={() => setSendStep("deal")}>Back</Button>
-              <Button
-                variant="outline"
-                className="gap-2"
-                onClick={() => {
-                  setSelectedTemplate(null);
-                  setSendStep("fields");
-                }}
-              >
-                <FileText className="h-4 w-4" />
-                Skip — Blank Document
-              </Button>
-            </DialogFooter>
-          </>
-        )}
+  const reset = React.useCallback(() => {
+    setStep("document"); setEnvelopeId(null); setFile(null); setFileDirty(false); setPageCount(0); setSourcePath("");
+    setRecipients([]); setFields([]); setSigningOrder("sequential"); setSelfSignMode("none"); setSelectedDeal(null);
+    setTitle(""); setMessage(""); setExpirationDays(30); setReminderDays(2);
+  }, []);
 
-        {/* Step: Fill Variables */}
-        {sendStep === "variables" && selectedTemplate && (
-          <>
-            <DialogHeader>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSendStep("template")}>
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-                <div>
-                  <DialogTitle>{selectedTemplate.name}</DialogTitle>
-                  <DialogDescription>Fill in the document fields. Fields with source badges can be auto-filled from deal data.</DialogDescription>
-                </div>
-              </div>
-            </DialogHeader>
-            <div className="flex-1 overflow-y-auto min-h-0 py-4 px-6">
-              <VariableFillForm
-                template={selectedTemplate}
-                values={variableValues}
-                onChange={setVariableValues}
-              />
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setSendStep("template")}>Back</Button>
-              <Button onClick={onVariablesNext} className="gap-2">
-                Continue
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </DialogFooter>
-          </>
-        )}
+  React.useEffect(() => {
+    if (!isOpen || !organizationId || !user) return;
+    const key = draft?.id || template?.id || "new";
+    if (initialized.current === key) return;
+    initialized.current = key;
+    reset();
+    if (draft) {
+      setLoading(true);
+      setEnvelopeId(draft.id); setTitle(draft.documentName); setMessage(draft.envelope.message || ""); setPageCount(draft.envelope.page_count);
+      setSourcePath(draft.envelope.source_pdf_path); setSigningOrder(draft.envelope.signing_order); setSelfSignMode(draft.envelope.self_sign_mode);
+      setRecipients(draft.recipients.map((recipient) => ({ ...recipient })));
+      if (draft.envelope.expires_at) setExpirationDays(Math.max(1, Math.ceil((new Date(draft.envelope.expires_at).getTime() - new Date(draft.envelope.created_at).getTime()) / 86400000)));
+      setReminderDays(draft.envelope.reminder_frequency_days || 2);
+      void Promise.all([
+        invokeEsign<{ download_url: string }>("esign-manage", { action: "download", organization_id: organizationId, envelope_id: draft.id, document: "original" }),
+        supabase.from("esign_fields").select("*").eq("envelope_id", draft.id),
+      ]).then(async ([download, fieldResult]) => {
+        if (fieldResult.error) throw fieldResult.error;
+        const response = await fetch(download.download_url); if (!response.ok) throw new Error("PDF download failed");
+        const blob = await response.blob(); setFile(new File([blob], `${draft.documentName}.pdf`, { type: "application/pdf" }));
+        setFields((fieldResult.data ?? []).map((field) => ({ id: field.id, type: field.type, label: field.label || field.type, page: field.page, x: field.x * 100, y: field.y * 100, width: field.width * 100, height: field.height * 100, required: field.required, assignedTo: field.recipient_id, recipientName: draft.recipients.find((item) => item.id === field.recipient_id)?.name })));
+      }).catch((error: Error) => toast.error(error.message)).finally(() => setLoading(false));
+    } else if (template) {
+      setLoading(true); setTitle(template.name); setPageCount(template.page_count);
+      const newId = crypto.randomUUID();
+      const path = `${organizationId}/envelopes/${newId}/original.pdf`;
+      void (async () => {
+        const { error: copyError } = await supabase.storage.from("esign-documents").copy(template.source_pdf_path, path);
+        if (copyError) throw copyError;
+        const { data: signed, error: signedError } = await supabase.storage.from("esign-documents").createSignedUrl(path, 600);
+        if (signedError || !signed) throw signedError;
+        const response = await fetch(signed.signedUrl); const blob = await response.blob();
+        setFile(new File([blob], `${template.name}.pdf`, { type: "application/pdf" })); setSourcePath(path); setEnvelopeId(newId);
+        const roleRecipients = template.roles.map((role) => ({ id: crypto.randomUUID(), name: role.label, email: role.is_sender ? user.email || "" : "", role: role.role, routing_order: role.routing_order, is_sender: role.is_sender }));
+        if (roleRecipients.some((item) => item.is_sender)) setSelfSignMode("manual");
+        setRecipients(roleRecipients);
+        setFields(template.fields.map((field) => { const roleIndex = template.roles.findIndex((role) => role.key === field.role_key); const recipient = roleRecipients[roleIndex]; return { id: crypto.randomUUID(), type: field.type, label: field.label || field.type, page: field.page, x: field.x * 100, y: field.y * 100, width: field.width * 100, height: field.height * 100, required: field.required, assignedTo: recipient?.id || "", recipientName: recipient?.name }; }).filter((field) => field.assignedTo));
+      })().catch((error: Error) => toast.error(error.message)).finally(() => setLoading(false));
+    }
+  }, [isOpen, draft, template, organizationId, user, reset]);
 
-        {/* Step: Place Fields */}
-        {sendStep === "fields" && (
-          <>
-            <DialogHeader>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => selectedTemplate ? setSendStep("variables") : setSendStep("template")}>
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-                <div>
-                  <DialogTitle>Place Signature Fields</DialogTitle>
-                  <DialogDescription>Upload a PDF and place fields where signers need to sign, initial, or fill in information.</DialogDescription>
-                </div>
-              </div>
-            </DialogHeader>
-            <div className="flex-1 overflow-y-auto py-4 px-6 min-h-[420px]">
-              <DocumentFieldBuilder
-                fields={documentFields}
-                onFieldsChange={setDocumentFields}
-                documentName={selectedTemplate?.name}
-              />
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => selectedTemplate ? setSendStep("variables") : setSendStep("template")}>Back</Button>
-              <Button onClick={onFieldsNext} className="gap-2">
-                Continue
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </DialogFooter>
-          </>
-        )}
+  React.useEffect(() => {
+    setFields((current) => current.filter((field) => recipients.some((recipient) => recipient.id === field.assignedTo && recipient.role !== "cc")));
+  }, [recipients]);
 
-        {/* Step: Signers + Workflow */}
-        {sendStep === "signers" && (
-          <>
-            <DialogHeader>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSendStep("fields")}>
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-                <div>
-                  <DialogTitle>Add Signers</DialogTitle>
-                  <DialogDescription>Add signers, set signing order, and configure reminders.</DialogDescription>
-                </div>
-              </div>
-            </DialogHeader>
-            <div className="flex-1 overflow-y-auto min-h-0 py-4 px-6 space-y-6">
-              <SignerManager workflow={sendWorkflow} onWorkflowChange={setSendWorkflow} />
+  const changeFile = (next: File | null) => { setFile(next); setFileDirty(!!next); if (next) { const address = selectedDeal?.address?.split(",")[0]; if (!title) setTitle(next.name.replace(/\.pdf$/i, "") + (address ? ` - ${address}` : "")); } };
+  const validate = (forSend: boolean) => {
+    if (!file || !title.trim()) throw new Error("Upload a PDF and enter a document title");
+    if (!organizationId || !user) throw new Error("Your workspace is still loading");
+    if (!forSend) return;
+    const participants = recipients.filter((recipient) => recipient.role !== "cc");
+    if (!participants.length) throw new Error("Add at least one signer or approver");
+    for (const recipient of recipients) if (!recipient.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient.email)) throw new Error(`Complete the name and email for ${recipient.name || "each recipient"}`);
+    for (const participant of participants) if (!fields.some((field) => field.assignedTo === participant.id && field.type === "signature")) throw new Error(`${participant.name} needs a signature field`);
+  };
+  const persist = async () => {
+    if (!organizationId || !user || !file) throw new Error("Document is not ready");
+    const id = envelopeId || crypto.randomUUID();
+    let path = sourcePath || `${organizationId}/envelopes/${id}/original.pdf`;
+    if (fileDirty || !sourcePath) {
+      path = `${organizationId}/envelopes/${id}/original.pdf`;
+      const { error } = await supabase.storage.from("esign-documents").upload(path, file, { contentType: "application/pdf", upsert: true });
+      if (error) throw error;
+    }
+    let pages = pageCount;
+    if (!pages) { const pdf = await PDFDocument.load(await file.arrayBuffer()); pages = pdf.getPageCount(); setPageCount(pages); }
+    const result = await invokeEsign<{ envelope_id: string }>("esign-manage", { action: "save_draft", organization_id: organizationId, draft: {
+      envelope_id: id, title: title.trim(), message: message.trim(), signing_order: signingOrder,
+      self_sign_mode: selfSignMode, source_pdf_path: path, page_count: pages, template_id: template?.id || draft?.envelope.template_id || null,
+      property_id: selectedDeal?.id || draft?.envelope.property_id || null,
+      expires_at: new Date(Date.now() + expirationDays * 86400000).toISOString(), reminder_frequency_days: reminderDays,
+      recipients: recipients.map((recipient) => ({ id: recipient.id, name: recipient.name, email: recipient.email, role: recipient.role, routing_order: recipient.routing_order, is_sender: recipient.is_sender })),
+      fields: fields.map((field) => ({ id: field.id, recipient_id: field.assignedTo, type: field.type, page: field.page, x: field.x / 100, y: field.y / 100, width: field.width / 100, height: field.height / 100, required: field.required, label: field.label })),
+    } });
+    setEnvelopeId(result.envelope_id); setSourcePath(path); setFileDirty(false); return result.envelope_id;
+  };
+  const saveDraft = async () => { try { setSaving(true); validate(false); await persist(); toast.success("Draft saved"); onSaved(); onClose(); } catch (error) { toast.error(error instanceof Error ? error.message : "Draft could not be saved"); } finally { setSaving(false); } };
+  const send = async () => {
+    try {
+      setSaving(true); validate(true); const id = await persist();
+      const result = await invokeEsign<{ signing_links: SigningLink[]; email_not_configured: boolean }>("esign-send", { organization_id: organizationId, envelope_id: id });
+      if (result.email_not_configured) onEmailLinks(result.signing_links || []);
+      else toast.success("Document sent for signature"); onSaved(); onClose();
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Document could not be sent"); } finally { setSaving(false); }
+  };
+  const next = () => { if (step === "document" && !file) return toast.error("Upload a PDF first"); if (step === "signers" && !recipients.some((item) => item.role !== "cc")) return toast.error("Add at least one signer"); setStep(steps[Math.min(steps.length - 1, steps.findIndex((item) => item.id === step) + 1)].id); };
+  const back = () => setStep(steps[Math.max(0, steps.findIndex((item) => item.id === step) - 1)].id);
 
-              {/* Signer Authentication Config */}
-              <div className="border-t border-border-subtle pt-4">
-                <SignerAuthConfigPanel config={authConfig} onChange={setAuthConfig} />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setSendStep("fields")}>Back</Button>
-              <Button onClick={onSignersNext} className="gap-2">
-                Continue
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-
-        {/* Step: Follow-Up Mode */}
-        {sendStep === "followup_mode" && (
-          <>
-            <DialogHeader>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSendStep("signers")}>
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-                <div>
-                  <DialogTitle>Follow-Up Mode</DialogTitle>
-                  <DialogDescription>Choose how AI handles follow-ups for this document.</DialogDescription>
-                </div>
-              </div>
-            </DialogHeader>
-            <div className="flex-1 overflow-y-auto min-h-0 py-4 px-6 space-y-3">
-              {(Object.entries(AI_MODE_CONFIG) as [AIActionMode, typeof AI_MODE_CONFIG[AIActionMode]][]).map(([mode, config]) => (
-                <button
-                  key={mode}
-                  className={cn(
-                    "w-full text-left rounded-lg border p-4 transition-all",
-                    sendAiMode === mode
-                      ? "border-brand bg-brand/5 ring-1 ring-brand/20"
-                      : "border-border-subtle hover:border-brand/30 hover:bg-muted/30"
-                  )}
-                  onClick={() => setSendAiMode(mode)}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="text-lg">{config.icon}</span>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-sm text-foreground">{config.label}</span>
-                        {mode === "ai_assist" && (
-                          <Badge variant="default" size="sm">Recommended</Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">{config.description}</p>
-                    </div>
-                    <div className={cn(
-                      "h-5 w-5 rounded-full border-2 flex items-center justify-center",
-                      sendAiMode === mode ? "border-brand" : "border-border"
-                    )}>
-                      {sendAiMode === mode && <div className="h-2.5 w-2.5 rounded-full bg-brand" />}
-                    </div>
-                  </div>
-                  {mode === "ai_auto" && sendAiMode === mode && (
-                    <div className="mt-3 ml-8 text-xs text-muted-foreground space-y-1 border-t border-border-subtle pt-2">
-                      <p>• If viewed but not signed in 24h → send email</p>
-                      <p>• If still unsigned after 48h → send SMS</p>
-                      <p>• If 72h + expires soon → notify you + suggest call</p>
-                      <p>• If declined → pause automation and alert you</p>
-                    </div>
-                  )}
-                </button>
-              ))}
-              <p className="text-xs text-muted-foreground/70 text-center mt-2">
-                AI will follow up automatically if not signed within 48 hours.
-              </p>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setSendStep("signers")}>Back</Button>
-              <Button onClick={() => setSendStep("recipient")} className="gap-2">
-                Continue
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-
-        {/* Step: Recipient + Send */}
-        {sendStep === "recipient" && (
-          <>
-            <DialogHeader>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setSendStep("followup_mode")}>
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-                <div>
-                  <DialogTitle>Recipient Details</DialogTitle>
-                  <DialogDescription>
-                    {selectedTemplate
-                      ? `Sending: ${selectedTemplate.name}`
-                      : "Enter recipient details and Send For Signature."}
-                  </DialogDescription>
-                </div>
-              </div>
-            </DialogHeader>
-            <div className="flex-1 overflow-y-auto min-h-0 space-y-4 py-4 px-6">
-              {!selectedTemplate && (
-                <div className="space-y-2">
-                  <Label htmlFor="documentName">Document Name *</Label>
-                  <Input id="documentName" placeholder="e.g., Purchase Agreement - 123 Main St" />
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="recipientName">Recipient Name</Label>
-                  <Input
-                    id="recipientName"
-                    placeholder="John Smith"
-                    value={recipientInfo.recipientName}
-                    onChange={(e) => setRecipientInfo({ ...recipientInfo, recipientName: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="recipientEmail">Recipient Email *</Label>
-                  <Input
-                    id="recipientEmail"
-                    type="email"
-                    placeholder="john@email.com"
-                    value={recipientInfo.recipientEmail}
-                    onChange={(e) => setRecipientInfo({ ...recipientInfo, recipientEmail: e.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="propertyAddress">Property Address</Label>
-                <Input
-                  id="propertyAddress"
-                  placeholder="123 Main St, City, State"
-                  value={recipientInfo.propertyAddress}
-                  onChange={(e) => setRecipientInfo({ ...recipientInfo, propertyAddress: e.target.value })}
-                />
-              </div>
-
-              {/* Summary if template selected */}
-              {selectedTemplate && (
-                <div className="rounded-lg border border-border-subtle p-3 bg-surface-secondary">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Sparkles className="h-4 w-4 text-brand" />
-                    <span className="text-sm font-medium text-foreground">Document Preview</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Template: <span className="font-medium text-foreground">{selectedTemplate.name}</span>
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Fields filled: <span className="font-medium text-foreground">
-                      {Object.values(variableValues).filter((v) => v?.trim()).length}/{selectedTemplate.variables.length}
-                    </span>
-                  </p>
-                  {documentFields.length > 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      Signature fields: <span className="font-medium text-foreground">{documentFields.length}</span>
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setSendStep("signers")}>Back</Button>
-              <Button onClick={onSend} className="gap-2">
-                <Send className="h-4 w-4" />
-                Send For Signature
-              </Button>
-            </DialogFooter>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
+  return <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
+    <DialogContent className="sm:max-w-[1000px] max-h-[85vh]">
+      <DialogHeader><DialogTitle>{draft ? "Edit Signature Request" : "Send For Signature"}</DialogTitle><DialogDescription>Upload a real PDF, assign recipients, place fields, and send.</DialogDescription></DialogHeader>
+      <div className="flex items-center gap-2 border-b border-border-subtle px-6 pb-3">{steps.map((item, index) => <button key={item.id} onClick={() => index < steps.findIndex((entry) => entry.id === step) && setStep(item.id)} className={`flex items-center gap-2 text-xs ${step === item.id ? "font-semibold text-brand" : "text-muted-foreground"}`}><span className={`flex h-5 w-5 items-center justify-center rounded-full ${step === item.id ? "bg-brand text-primary-foreground" : "bg-muted"}`}>{index + 1}</span>{item.label}{index < steps.length - 1 && <span className="ml-2 h-px w-5 bg-border" />}</button>)}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+        {loading && <div className="flex min-h-[360px] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-brand" /></div>}
+        {!loading && step === "document" && <div className="space-y-5"><div className="space-y-2"><Label>Link A Property (Optional)</Label><DealPicker selectedDealId={selectedDeal?.id} onSelect={(deal) => { setSelectedDeal(deal); if (!title) setTitle(`Purchase Agreement - ${deal.address}`); }} /></div><div className="space-y-2"><Label>Document PDF</Label><DocumentFieldBuilder file={file} onFileChange={changeFile} onPageCount={setPageCount} fields={[]} onFieldsChange={() => undefined} recipients={[]} /></div></div>}
+        {!loading && step === "signers" && <SignerManager recipients={recipients} onRecipientsChange={setRecipients} signingOrder={signingOrder} onSigningOrderChange={setSigningOrder} selfSignMode={selfSignMode} onSelfSignModeChange={setSelfSignMode} senderName={senderName} senderEmail={user?.email || ""} />}
+        {!loading && step === "fields" && <DocumentFieldBuilder file={file} onFileChange={changeFile} onPageCount={setPageCount} fields={fields} onFieldsChange={setFields} recipients={recipients} />}
+        {!loading && step === "review" && <div className="mx-auto max-w-2xl space-y-4"><div className="rounded-lg border border-border-subtle bg-surface-secondary p-4"><div className="flex items-center gap-2"><FileText className="h-5 w-5 text-brand" /><div><p className="font-medium">{file?.name}</p><p className="text-xs text-muted-foreground">{pageCount} pages · {recipients.filter((item) => item.role !== "cc").length} signing recipients · {recipients.filter((item) => item.role === "cc").length} CC · {fields.length} fields</p></div></div>{selectedDeal && <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground"><Building2 className="h-3.5 w-3.5" />{selectedDeal.address}</p>}</div><div className="space-y-2"><Label htmlFor="document-title">Email Subject / Document Title</Label><Input id="document-title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Purchase Agreement - 123 Main St" /></div><div className="space-y-2"><Label htmlFor="document-message">Message To Recipients</Label><Textarea id="document-message" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Please review and sign this document." className="min-h-28" /></div><div className="grid grid-cols-2 gap-4"><div className="space-y-2"><Label>Expires After (Days)</Label><Input type="number" min={1} max={365} value={expirationDays} onChange={(event) => setExpirationDays(Math.max(1, Number(event.target.value) || 30))} /></div><div className="space-y-2"><Label>Reminder Frequency</Label><Select value={String(reminderDays)} onValueChange={(value) => setReminderDays(Number(value))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="1">Daily</SelectItem><SelectItem value="2">Every 2 Days</SelectItem><SelectItem value="7">Weekly</SelectItem></SelectContent></Select></div></div></div>}
+      </div>
+      <DialogFooter className="flex-wrap"><Button variant="outline" onClick={saveDraft} disabled={saving || loading} className="mr-auto gap-2"><Save className="h-4 w-4" /> Save As Draft</Button>{step !== "document" && <Button variant="outline" onClick={back} disabled={saving} className="gap-2"><ArrowLeft className="h-4 w-4" /> Back</Button>}{step !== "review" ? <Button onClick={next} disabled={saving || loading} className="gap-2">Continue <ArrowRight className="h-4 w-4" /></Button> : <Button onClick={send} disabled={saving || loading} className="gap-2">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Send For Signature</Button>}</DialogFooter>
+    </DialogContent>
+  </Dialog>;
 }

@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { useNegotiationAI, type NegotiationAnalysis } from "@/hooks/useNegotiationAI";
 import { Button } from "@/components/ui/button";
@@ -433,30 +435,39 @@ function generateObjections(signals: string[], score: number, mortgageBalance?: 
   return objections.slice(0, 4);
 }
 
-function getOptimalTiming() {
-  // Best practices for real estate calls
-  const bestDays = ["Tuesday", "Wednesday", "Thursday"];
-  const bestTimes = ["10:00 AM - 12:00 PM", "2:00 PM - 4:00 PM"];
-  
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MIN_ANSWERED_CALLS = 3;
+
+function fmtHour(h: number) {
+  const suffix = h >= 12 ? "PM" : "AM";
+  const hr = h % 12 === 0 ? 12 : h % 12;
+  return `${hr}:00 ${suffix}`;
+}
+
+/** Best day/time derived only from this property's answered calls; null until there is enough history. */
+export function deriveOptimalTiming(answeredAt: string[]) {
   const today = new Date();
-  const dayOfWeek = today.getDay();
-  
-  // Find next best day
-  const daysUntilBest = [2, 3, 4].map(d => (d - dayOfWeek + 7) % 7 || 7);
-  const nextBestIn = Math.min(...daysUntilBest);
-  const nextBestDate = new Date(today);
-  nextBestDate.setDate(today.getDate() + nextBestIn);
-  
+  if (answeredAt.length < MIN_ANSWERED_CALLS) {
+    return { bestDay: null as string | null, bestTime: null as string | null, followUpInterval: 3, nextRecommended: today, sampleSize: answeredAt.length };
+  }
+  const dayCounts = new Array(7).fill(0);
+  const slotCounts = new Map<number, number>();
+  for (const ts of answeredAt) {
+    const d = new Date(ts);
+    dayCounts[d.getDay()]++;
+    const slot = Math.floor(d.getHours() / 2) * 2;
+    slotCounts.set(slot, (slotCounts.get(slot) ?? 0) + 1);
+  }
+  const bestDayIdx = dayCounts.indexOf(Math.max(...dayCounts));
+  const bestSlot = [...slotCounts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const nextRecommended = new Date(today);
+  nextRecommended.setDate(today.getDate() + (((bestDayIdx - today.getDay() + 7) % 7) || 7));
   return {
-    bestDay: bestDays[Math.floor(Math.random() * bestDays.length)],
-    bestTime: bestTimes[Math.floor(Math.random() * bestTimes.length)],
+    bestDay: DAY_NAMES[bestDayIdx],
+    bestTime: `${fmtHour(bestSlot)} - ${fmtHour((bestSlot + 2) % 24)}`,
     followUpInterval: 3,
-    nextRecommended: nextBestDate,
-    factors: [
-      "Mid-week calls have 23% higher answer rates",
-      "Late morning avoids busy periods",
-      "3-day follow-up balances persistence with respect",
-    ],
+    nextRecommended,
+    sampleSize: answeredAt.length,
   };
 }
 
@@ -493,7 +504,22 @@ export function NegotiationCoachTab({ property, mao, onCompleteProfile }: Negoti
   const talkingPoints = generateTalkingPoints(signals, property.score, property.mortgageBalance, property.arv);
   const avoidPoints = generateAvoidPoints(signals, property.score, property.mortgageBalance, property.arv);
   const objections = generateObjections(signals, property.score, property.mortgageBalance, property.arv, property.repairs);
-  const timing = getOptimalTiming();
+  const { data: answeredCalls = [] } = useQuery({
+    queryKey: ["negotiation-call-timing", property.id],
+    enabled: !!property.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("calls")
+        .select("answered_at")
+        .eq("property_id", property.id)
+        .not("answered_at", "is", null)
+        .order("answered_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return (data ?? []).map((r) => r.answered_at as string);
+    },
+  });
+  const timing = deriveOptimalTiming(answeredCalls);
   const StrategyIcon = strategy.icon;
   
   // Initial offer calculation
@@ -1144,11 +1170,11 @@ export function NegotiationCoachTab({ property, mao, onCompleteProfile }: Negoti
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
           <Card variant="default" padding="sm" className="bg-brand/5 border-brand/10">
             <p className="text-tiny text-content-tertiary uppercase tracking-wide mb-1">Best Day to Call</p>
-            <p className="text-h3 font-semibold text-content">{timing.bestDay}</p>
+            <p className="text-h3 font-semibold text-content">{timing.bestDay ?? "Not enough data yet"}</p>
           </Card>
           <Card variant="default" padding="sm" className="bg-brand/5 border-brand/10">
             <p className="text-tiny text-content-tertiary uppercase tracking-wide mb-1">Best Time</p>
-            <p className="text-h3 font-semibold text-content">{timing.bestTime}</p>
+            <p className="text-h3 font-semibold text-content">{timing.bestTime ?? "Not enough data yet"}</p>
           </Card>
           <Card variant="default" padding="sm" className="bg-brand/5 border-brand/10">
             <p className="text-tiny text-content-tertiary uppercase tracking-wide mb-1">Follow-up Interval</p>
@@ -1159,18 +1185,17 @@ export function NegotiationCoachTab({ property, mao, onCompleteProfile }: Negoti
         <Collapsible open={showTimingDetails} onOpenChange={setShowTimingDetails}>
           <CollapsibleTrigger asChild>
             <Button variant="ghost" size="sm" className="w-full justify-between">
-              <span className="text-small text-content-secondary">Based on {timing.factors.length} factors</span>
+              <span className="text-small text-content-secondary">Based on {timing.sampleSize} answered call{timing.sampleSize === 1 ? "" : "s"}</span>
               <ChevronDown className={cn("h-4 w-4 transition-transform", showTimingDetails && "rotate-180")} />
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent>
             <div className="pt-3 space-y-2">
-              {timing.factors.map((factor, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-                  <span className="text-small text-content-secondary">{factor}</span>
-                </div>
-              ))}
+              <p className="text-small text-content-secondary">
+                {timing.bestDay
+                  ? "Day and time window when this owner most often answered past calls."
+                  : `We need at least ${MIN_ANSWERED_CALLS} answered calls with this owner to suggest a best day and time.`}
+              </p>
             </div>
           </CollapsibleContent>
         </Collapsible>
@@ -1180,7 +1205,9 @@ export function NegotiationCoachTab({ property, mao, onCompleteProfile }: Negoti
             Call Now
           </Button>
           <Button variant="secondary" icon={<Calendar />}>
-            Schedule for {timing.nextRecommended.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
+            {timing.bestDay
+              ? `Schedule for ${timing.nextRecommended.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}`
+              : "Schedule Follow-Up"}
           </Button>
         </div>
       </Card>

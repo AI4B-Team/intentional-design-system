@@ -75,9 +75,12 @@ export function OfferPreview({
   textTemplate,
   loiTemplate,
   documentType,
-  propertyData = SAMPLE_PROPERTY,
-  buyerData = SAMPLE_BUYER,
+  propertyData: propertyDataProp,
+  buyerData: buyerDataProp,
 }: OfferPreviewProps) {
+  const usingExample = !propertyDataProp || !buyerDataProp;
+  const propertyData = propertyDataProp ?? SAMPLE_PROPERTY;
+  const buyerData = buyerDataProp ?? SAMPLE_BUYER;
   const [activeTab, setActiveTab] = useState<"loi" | "email" | "sms">("loi");
   const offerConfig = OFFER_TYPE_CONFIGS.find((c) => c.id === offerType);
 
@@ -139,6 +142,11 @@ export function OfferPreview({
           <h3 className="font-semibold text-foreground">
             Live Preview - Offer Package
           </h3>
+          {usingExample && (
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-warning/10 text-warning border border-warning/30">
+              Example values
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm">

@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toast } from "sonner";
+import { sendComms } from "@/lib/comms-send";
+import { useOrganizationContext } from "@/hooks/useOrganizationId";
 import type { CallingModeKey } from "@/components/communications/comms-config";
 
 function CallControlButtons({ callingMode }: { callingMode: CallingModeKey }) {
@@ -20,7 +22,8 @@ function CallControlButtons({ callingMode }: { callingMode: CallingModeKey }) {
           <TooltipTrigger asChild>
             <button
               className="flex items-center justify-center h-10 w-10 rounded-lg border border-amber-300 bg-amber-50/80 text-amber-700 hover:bg-amber-100 transition-colors"
-              onClick={() => toast.info("Taking over call...")}
+              disabled
+              title="Coming soon"
             >
               <Hand className="h-5 w-5" />
             </button>
@@ -120,7 +123,7 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
   const {
     isCallActive, callStatus, currentContact, callDuration, transcript,
     sentiment, sentimentScore, currentCallPhase, aiSuggestions,
-    setDisplayMode, addTranscriptEntry, incrementGoal,
+    setDisplayMode,
   } = useCallState();
 
   const mc = MODE_COLORS[callingMode];
@@ -130,6 +133,30 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
   const [composerText, setComposerText] = useState("");
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
+  const [emailTo, setEmailTo] = useState("");
+  const [sendingMsg, setSendingMsg] = useState(false);
+  const { organizationId } = useOrganizationContext();
+
+  const sendFromCall = async (channel: "sms" | "email") => {
+    if (!currentContact) return;
+    const to = channel === "sms" ? currentContact.phone : emailTo.trim();
+    const body = channel === "sms" ? composerText.trim() : emailBody.trim();
+    if (!to) { toast.error(channel === "sms" ? "This contact has no phone number" : "Enter the recipient's email address"); return; }
+    if (!body) { toast.error("Type a message first"); return; }
+    if (!organizationId) { toast.error("No workspace selected"); return; }
+    setSendingMsg(true);
+    try {
+      const r = await sendComms({
+        organizationId, channel, to, body, subject: channel === "email" ? emailSubject.trim() || "Following up" : undefined,
+        contactName: currentContact.name, propertyId: currentContact.propertyId,
+      });
+      if (!r.ok) { toast.error(r.message); return; }
+      toast.success(channel === "sms" ? "Text message sent" : "Email sent");
+      if (channel === "sms") setSmsComposerOpen(false); else setEmailComposerOpen(false);
+    } finally {
+      setSendingMsg(false);
+    }
+  };
   const [aiStatusIdx, setAiStatusIdx] = useState(0);
   const [offerPanelOpen, setOfferPanelOpen] = useState(false);
 
@@ -165,10 +192,6 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
   const phaseIdx = PHASES.indexOf(currentCallPhase);
   const aiStatus = AI_STATUS_CYCLE[aiStatusIdx];
 
-  const handleUseSuggestion = (text: string) => {
-    addTranscriptEntry({ speaker: "user", text });
-    toast.success("Suggestion applied to conversation");
-  };
 
   return (
     <div className={cn("flex-1 flex flex-col overflow-hidden bg-background transition-colors duration-300", className)} style={{ maxHeight: 'calc(100vh - 120px)' }}>
@@ -327,25 +350,16 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
                 className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/50 resize-none"
               />
               <div className="flex items-center gap-2 mt-2">
-                <button onClick={() => { toast.success("SMS sent"); setSmsComposerOpen(false); }} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors">
+                <button disabled={sendingMsg} onClick={() => sendFromCall("sms")} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors">
                   Send
                 </button>
-                <button onClick={() => {
-                  toast.info("Rewriting...");
-                  setTimeout(() => {
-                    setComposerText(composerText + " — I'd love to lock this down for you today.");
-                    toast.success("Enhanced");
-                  }, 600);
-                }} className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
+                <button disabled title="Coming soon" className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground opacity-50 cursor-not-allowed flex items-center gap-1">
                   <Sparkles className="h-3 w-3" /> Rewrite
                 </button>
-                <button onClick={() => toast.info("Scheduling...")} className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-colors">
+                <button disabled title="Coming soon" className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground opacity-50 cursor-not-allowed flex items-center gap-1">
                   Schedule
                 </button>
-                <button onClick={() => {
-                  setComposerText(composerText + "\n\nOffer range: $165k–$180k based on comparable sales.");
-                  toast.info("Offer range added");
-                }} className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
+                <button disabled title="Coming soon" className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground opacity-50 cursor-not-allowed flex items-center gap-1">
                   <FileText className="h-3 w-3" /> Add Offer
                 </button>
               </div>
@@ -364,6 +378,14 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
                 </button>
               </div>
               <input
+                value={emailTo}
+                onChange={e => setEmailTo(e.target.value)}
+                placeholder="To (email address)"
+                type="email"
+                aria-label="Recipient email"
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/50 mb-2"
+              />
+              <input
                 value={emailSubject}
                 onChange={e => setEmailSubject(e.target.value)}
                 placeholder="Subject"
@@ -376,19 +398,16 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
                 className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/50 resize-none"
               />
               <div className="flex items-center gap-2 mt-2">
-                <button onClick={() => { toast.success("Email sent"); setEmailComposerOpen(false); }} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors">
+                <button disabled={sendingMsg} onClick={() => sendFromCall("email")} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors">
                   Send
                 </button>
-                <button onClick={() => toast.info("Adjusting tone...")} className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
+                <button disabled title="Coming soon" className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground opacity-50 cursor-not-allowed flex items-center gap-1">
                   <Sparkles className="h-3 w-3" /> Edit Tone
                 </button>
-                <button onClick={() => {
-                  setEmailBody(emailBody + "\n\nOffer Summary:\n• Cash offer: $165k–$180k\n• Close in 14–21 days\n• No repairs needed");
-                  toast.info("Offer summary added");
-                }} className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1">
+                <button disabled title="Coming soon" className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground opacity-50 cursor-not-allowed flex items-center gap-1">
                   <FileText className="h-3 w-3" /> Add Offer
                 </button>
-                <button onClick={() => toast.info("Attaching comps PDF...")} className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-colors">
+                <button disabled title="Coming soon" className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground opacity-50 cursor-not-allowed flex items-center gap-1">
                   Attach Comps
                 </button>
               </div>
@@ -413,20 +432,16 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => toast.info("Opening strategy panel...")}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  disabled
+                  title="Coming soon"
+                  className="opacity-50 cursor-not-allowed flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                 >
                   <RefreshCw className="h-3 w-3" />
                   Strategy
                 </button>
                 <button
-                  onClick={() => {
-                    setOfferPanelOpen(!offerPanelOpen);
-                    if (!offerPanelOpen) {
-                      toast.info("Pulling ARV, rehab estimate & margin rules...");
-                      incrementGoal("offersSent");
-                    }
-                  }}
+                  disabled
+                  title="Coming soon"
                   className={cn(
                     "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors",
                     offerPanelOpen
@@ -468,28 +483,19 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={() => {
-                    addTranscriptEntry({ speaker: "user", text: "Based on my analysis, I can offer between $165,000 and $180,000 cash, close in 14 days, no repairs needed on your end." });
-                    toast.success("Offer script inserted into conversation");
-                    setOfferPanelOpen(false);
-                  }} className="flex-1 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors">
-                    Use Offer Script
-                  </button>
-                  <button onClick={() => {
-                    toast.success("Offer logged to deal pipeline");
-                    setOfferPanelOpen(false);
-                  }} className="px-4 py-2 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-colors">
-                    Log Offer
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild><span tabIndex={0} className="flex-1"><Button disabled className="w-full">Use Offer Script</Button></span></TooltipTrigger>
+                    <TooltipContent>Coming soon</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild><span tabIndex={0}><Button variant="outline" disabled>Log Offer</Button></span></TooltipTrigger>
+                    <TooltipContent>Coming soon</TooltipContent>
+                  </Tooltip>
                 </div>
               </div>
             )}
             <div className="flex gap-3">
-              {(aiSuggestions.length > 0 ? aiSuggestions.slice(0, 3) : [
-                { id: "fallback-1", type: "question" as const, text: `What's your timeline for making a decision on ${currentContact?.address?.split(",")[0] || "the property"}?`, confidence: 85 },
-                { id: "fallback-2", type: "response" as const, text: "I completely understand your concern. Many sellers I work with felt the same way — let me share what made the difference for them.", confidence: 78 },
-                { id: "fallback-3", type: "coach" as const, text: "Based on everything we've discussed, would it make sense to schedule a quick walkthrough this week?", confidence: 72 },
-              ]).map(s => (
+              {aiSuggestions.slice(0, 3).map(s => (
                 <div key={s.id} className="flex-1 flex flex-col bg-background rounded-lg border border-border/80 hover:border-primary/30 transition-all overflow-hidden">
                   <div className="p-3 flex-1 flex flex-col">
                     <div className="flex items-center justify-between mb-2">
@@ -504,19 +510,10 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
                     <p className="text-xs text-foreground leading-relaxed flex-1">{s.text}</p>
                   </div>
                   <div className="px-3 pb-3">
-                    <button
-                      onClick={() => handleUseSuggestion(s.text)}
-                      className={cn(
-                        "w-full py-2 rounded-lg text-xs font-semibold transition-all",
-                        s.type === "coach"
-                          ? "bg-muted text-foreground hover:bg-muted/80"
-                          : s.type === "response"
-                            ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                            : "bg-blue-100 text-blue-700 hover:bg-blue-200"
-                      )}
-                    >
-                      {s.type === "coach" ? "Apply" : "Use"}
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger asChild><span tabIndex={0} className="block"><Button disabled variant="outline" className="w-full">{s.type === "coach" ? "Apply" : "Use"}</Button></span></TooltipTrigger>
+                      <TooltipContent>Coming soon</TooltipContent>
+                    </Tooltip>
                   </div>
                 </div>
               ))}

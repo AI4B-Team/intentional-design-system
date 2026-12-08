@@ -40,8 +40,9 @@ const VELOCITY = ["Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
 
 const FLIP_DATA = ZIPS.map((z) => ({
   zip: z.zip, flips: z.flips,
-  avgProfit: Math.round(z.mp * 0.4 + Math.random() * 8000),
-  avgHold: Math.round(60 + Math.random() * 60),
+  // No sold-flip records with purchase/resale prices are stored, so profit and hold time are unknown.
+  avgProfit: null as number | null,
+  avgHold: null as number | null,
   ts: z.ts,
 }));
 

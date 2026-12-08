@@ -36,6 +36,7 @@ import {
 } from "@/hooks/useTitleReports";
 import { OrderTitleModal } from "./order-title-modal";
 import { ManualTitleEntryModal } from "./manual-title-entry-modal";
+import { TitleRequestedCard, openTitleFile } from "./title-requested-card";
 
 interface TitleTabProps {
   propertyId: string;
@@ -175,6 +176,22 @@ export function TitleTab({ propertyId, propertyValue, propertyAddress }: TitleTa
     );
   }
 
+  // Order saved but no results yet: never show a "clear" status for an unreceived report
+  if (titleReport.status === "requested" || titleReport.status === "pending" || titleReport.status === "processing" || !titleReport.summary) {
+    return (
+      <>
+        <TitleRequestedCard report={titleReport} propertyAddress={propertyAddress} onEnterManually={() => setShowEntryModal(true)} />
+        <ManualTitleEntryModal
+          open={showEntryModal}
+          onOpenChange={setShowEntryModal}
+          propertyId={propertyId}
+          propertyAddress={propertyAddress}
+          propertyValue={propertyValue}
+        />
+      </>
+    );
+  }
+
   // Report exists - show full details
   const summary = titleReport.summary as TitleReportSummary | null;
   const status = summary?.title_status || "clear";
@@ -202,7 +219,7 @@ export function TitleTab({ propertyId, propertyValue, propertyAddress }: TitleTa
                 Edit Report
               </Button>
               {titleReport.report_url && (
-                <Button variant="secondary" size="sm" icon={<Download />}>
+                <Button variant="secondary" size="sm" icon={<Download />} onClick={() => openTitleFile(titleReport.report_url!)}>
                   Download
                 </Button>
               )}

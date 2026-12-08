@@ -1,5 +1,8 @@
+import { Link } from "react-router-dom";
+import { useGHLConnection } from "@/hooks/useGHLIntegration";
+import { ComingSoon } from "@/components/shared/ComingSoon";
 import * as React from "react";
-import { toast } from "sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +23,8 @@ interface IntegrationsTabProps {
 }
 
 export function IntegrationsTab({ settings, handleSettingChange, copyToClipboard, webhookUrls }: IntegrationsTabProps) {
+  const { data: ghl } = useGHLConnection();
+  const connected = ghl?.is_active && ghl.has_token;
   return (
     <>
             <Card variant="default" padding="none">
@@ -34,39 +39,16 @@ export function IntegrationsTab({ settings, handleSettingChange, copyToClipboard
                     </div>
                     <div>
                       <p className="font-medium">GoHighLevel</p>
-                      <Badge variant="success" size="sm">
-                        Connected
+                      <Badge variant={connected ? "success" : "secondary"} size="sm">
+                        {connected ? "Connected" : "Not Connected"}
                       </Badge>
                     </div>
                   </div>
-                  <Button variant="outline">Disconnect</Button>
+                  <Button variant="outline" asChild><Link to="/settings/integrations">{connected ? "GHL Settings" : "Connect GHL"}</Link></Button>
                 </div>
 
-                <div className="space-y-3">
-                  <p className="text-small font-medium">When call is made:</p>
-                  <div className="space-y-2 pl-4">
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        checked={settings.logCallsToGHL}
-                        onCheckedChange={(v) => handleSettingChange("logCallsToGHL", !!v)}
-                      />
-                      <Label className="font-normal">Log call in GHL contact timeline</Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        checked={settings.updateGHLDisposition}
-                        onCheckedChange={(v) => handleSettingChange("updateGHLDisposition", !!v)}
-                      />
-                      <Label className="font-normal">Update GHL contact with disposition</Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        checked={settings.createGHLFollowupTasks}
-                        onCheckedChange={(v) => handleSettingChange("createGHLFollowupTasks", !!v)}
-                      />
-                      <Label className="font-normal">Create task for follow-ups</Label>
-                    </div>
-                  </div>
+                <div className="flex flex-wrap gap-2">
+                  {['Log Calls In GHL', 'Update GHL Disposition', 'Create Follow-Up Tasks'].map(label => <ComingSoon key={label}><Button variant="outline" disabled>{label}</Button></ComingSoon>)}
                 </div>
               </CardContent>
             </Card>
@@ -288,9 +270,10 @@ export function IntegrationsTab({ settings, handleSettingChange, copyToClipboard
             </Card>
 
             <div className="flex justify-end">
-              <Button variant="primary" onClick={() => toast.success("Settings saved")}>
-                Save Changes
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild><span tabIndex={0}><Button variant="primary" disabled>Save Changes</Button></span></TooltipTrigger>
+                <TooltipContent>Coming soon</TooltipContent>
+              </Tooltip>
             </div>
     </>
   );

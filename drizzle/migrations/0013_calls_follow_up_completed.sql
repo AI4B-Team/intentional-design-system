@@ -1,0 +1,3 @@
+ALTER TABLE public.calls ADD COLUMN IF NOT EXISTS follow_up_completed_at timestamptz;
+CREATE INDEX IF NOT EXISTS idx_calls_org_follow_up_open ON public.calls (organization_id, follow_up_date) WHERE follow_up_date IS NOT NULL AND follow_up_completed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_inbox_messages_user_outbound_recent ON public.inbox_messages (user_id, created_at) WHERE direction = 'outbound';

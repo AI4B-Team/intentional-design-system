@@ -1,0 +1,2 @@
+ALTER TABLE public.calls DROP CONSTRAINT IF EXISTS calls_status_check;
+ALTER TABLE public.calls ADD CONSTRAINT calls_status_check CHECK (status = ANY (ARRAY['initiated','ringing','in-progress','completed','busy','no-answer','failed','canceled','scheduled']));

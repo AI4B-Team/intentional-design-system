@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { useNavigate } from "react-router-dom";
 import { AIMessageTemplatesDialog } from "./AIMessageTemplatesDialog";
 import { BuyerProfileModal } from "./BuyerProfileModal";
+import { useOrgCashBuyers, buyerName, buyerType } from "@/hooks/useDealData";
 
 interface Buyer {
   id: string;
@@ -45,6 +46,13 @@ interface Buyer {
   preferredAreas?: string[];
   maxPrice?: number;
   isVerified?: boolean;
+  minPrice?: number;
+  avgCloseTime?: number;
+  fundingType?: string;
+  propertyTypes?: string[];
+  lastActive?: string;
+  memberSince?: string;
+  notes?: string;
 }
 
 interface BuyersPanelProps {
@@ -53,197 +61,6 @@ interface BuyersPanelProps {
   propertyAddress?: string;
 }
 
-// Mock buyers for demo - will be replaced with real data
-const mockBuyers: Buyer[] = [
-  {
-    id: "1",
-    name: "Marcus Johnson",
-    company: "Johnson Investments LLC",
-    phone: "(813) 555-0142",
-    email: "marcus@johnsoninv.com",
-    buyerType: "flipper",
-    rating: 4.8,
-    dealsCompleted: 23,
-    preferredAreas: ["Tampa", "Clearwater"],
-    maxPrice: 350000,
-    isVerified: true,
-  },
-  {
-    id: "2",
-    name: "Sarah Chen",
-    company: "Coastal Rentals Group",
-    phone: "(813) 555-0198",
-    email: "sarah@coastalrentals.com",
-    buyerType: "landlord",
-    rating: 4.9,
-    dealsCompleted: 45,
-    preferredAreas: ["Tampa", "St. Petersburg"],
-    maxPrice: 400000,
-    isVerified: true,
-  },
-  {
-    id: "3",
-    name: "David Williams",
-    phone: "(727) 555-0167",
-    email: "dwilliams@email.com",
-    buyerType: "flipper",
-    rating: 4.5,
-    dealsCompleted: 12,
-    preferredAreas: ["Tampa Bay"],
-    maxPrice: 275000,
-    isVerified: false,
-  },
-  {
-    id: "4",
-    name: "Elena Rodriguez",
-    company: "ER Property Holdings",
-    phone: "(813) 555-0234",
-    email: "elena@erholdings.com",
-    buyerType: "landlord",
-    rating: 4.7,
-    dealsCompleted: 31,
-    preferredAreas: ["Tampa", "Brandon"],
-    maxPrice: 500000,
-    isVerified: true,
-  },
-  {
-    id: "5",
-    name: "Mike Thompson",
-    phone: "(727) 555-0189",
-    email: "mthompson@gmail.com",
-    buyerType: "flipper",
-    rating: 4.3,
-    dealsCompleted: 8,
-    preferredAreas: ["Hillsborough County"],
-    maxPrice: 225000,
-    isVerified: false,
-  },
-  {
-    id: "6",
-    name: "Jessica Palmer",
-    company: "Palm Realty Ventures",
-    phone: "(813) 555-0256",
-    email: "jpalmer@palmrealty.com",
-    buyerType: "landlord",
-    rating: 4.6,
-    dealsCompleted: 28,
-    preferredAreas: ["Tampa", "Wesley Chapel"],
-    maxPrice: 450000,
-    isVerified: true,
-  },
-  {
-    id: "7",
-    name: "Robert Kim",
-    phone: "(727) 555-0312",
-    email: "rkim@email.com",
-    buyerType: "flipper",
-    rating: 4.4,
-    dealsCompleted: 15,
-    preferredAreas: ["Pinellas County"],
-    maxPrice: 300000,
-    isVerified: true,
-  },
-  {
-    id: "8",
-    name: "Amanda Foster",
-    company: "Foster Capital Group",
-    phone: "(813) 555-0378",
-    email: "amanda@fostercapital.com",
-    buyerType: "landlord",
-    rating: 4.8,
-    dealsCompleted: 52,
-    preferredAreas: ["Tampa", "Riverview"],
-    maxPrice: 600000,
-    isVerified: true,
-  },
-  {
-    id: "9",
-    name: "Carlos Mendez",
-    phone: "(813) 555-0401",
-    email: "cmendez@gmail.com",
-    buyerType: "flipper",
-    rating: 4.2,
-    dealsCompleted: 6,
-    preferredAreas: ["Brandon", "Valrico"],
-    maxPrice: 200000,
-    isVerified: false,
-  },
-  {
-    id: "10",
-    name: "Linda Chang",
-    company: "Evergreen Properties",
-    phone: "(727) 555-0445",
-    email: "linda@evergreenprops.com",
-    buyerType: "landlord",
-    rating: 4.9,
-    dealsCompleted: 67,
-    preferredAreas: ["St. Petersburg", "Clearwater"],
-    maxPrice: 550000,
-    isVerified: true,
-  },
-  {
-    id: "11",
-    name: "Brian Scott",
-    phone: "(813) 555-0489",
-    email: "bscott@yahoo.com",
-    buyerType: "flipper",
-    rating: 4.1,
-    dealsCompleted: 4,
-    preferredAreas: ["Temple Terrace"],
-    maxPrice: 180000,
-    isVerified: false,
-  },
-  {
-    id: "12",
-    name: "Rachel Green",
-    company: "Sunshine State Rentals",
-    phone: "(813) 555-0523",
-    email: "rachel@sunshinerentals.com",
-    buyerType: "landlord",
-    rating: 4.5,
-    dealsCompleted: 19,
-    preferredAreas: ["Tampa", "Lutz"],
-    maxPrice: 375000,
-    isVerified: true,
-  },
-  {
-    id: "13",
-    name: "James Morrison",
-    phone: "(727) 555-0567",
-    email: "jmorrison@email.com",
-    buyerType: "flipper",
-    rating: 4.7,
-    dealsCompleted: 34,
-    preferredAreas: ["Largo", "Seminole"],
-    maxPrice: 325000,
-    isVerified: true,
-  },
-  {
-    id: "14",
-    name: "Nicole Adams",
-    company: "Adams Investment Co",
-    phone: "(813) 555-0612",
-    email: "nicole@adamsinvest.com",
-    buyerType: "landlord",
-    rating: 4.3,
-    dealsCompleted: 11,
-    preferredAreas: ["Carrollwood", "Northdale"],
-    maxPrice: 425000,
-    isVerified: false,
-  },
-  {
-    id: "15",
-    name: "Kevin O'Brien",
-    phone: "(727) 555-0656",
-    email: "kobrien@gmail.com",
-    buyerType: "flipper",
-    rating: 4.6,
-    dealsCompleted: 21,
-    preferredAreas: ["Dunedin", "Palm Harbor"],
-    maxPrice: 290000,
-    isVerified: true,
-  },
-];
 
 export function BuyersPanel({ viewMode, onShowOnMap, propertyAddress }: BuyersPanelProps) {
   const navigate = useNavigate();
@@ -275,7 +92,28 @@ export function BuyersPanel({ viewMode, onShowOnMap, propertyAddress }: BuyersPa
     return "All Buyers";
   };
 
-  const filteredBuyers = mockBuyers.filter((buyer) => {
+  const { data: rows = [], isLoading: buyersLoading } = useOrgCashBuyers();
+  const realBuyers = rows.map((b) => ({
+    id: b.id,
+    name: buyerName(b),
+    company: b.company_name || undefined,
+    phone: b.phone || undefined,
+    email: b.email || "",
+    buyerType: buyerType(b),
+    rating: b.buyer_rating ?? undefined,
+    dealsCompleted: b.deals_purchased ?? undefined,
+    preferredAreas: [...(b.markets || []), ...(b.zip_codes || [])],
+    maxPrice: b.max_price ?? undefined,
+    minPrice: b.min_price ?? undefined,
+    isVerified: !!b.is_verified,
+    avgCloseTime: b.can_close_days ?? undefined,
+    fundingType: b.funding_type || undefined,
+    propertyTypes: b.property_types || undefined,
+    lastActive: b.last_active_at ? new Date(b.last_active_at).toLocaleDateString() : undefined,
+    memberSince: new Date(b.created_at).toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+    notes: b.notes || undefined,
+  }));
+  const filteredBuyers = realBuyers.filter((buyer) => {
     if (buyerFilter === "all") return true;
     if (buyerFilter === "flippers") return buyer.buyerType === "flipper";
     if (buyerFilter === "landlords") return buyer.buyerType === "landlord";
@@ -404,6 +242,10 @@ export function BuyersPanel({ viewMode, onShowOnMap, propertyAddress }: BuyersPa
 
             {/* Buyers List - Scrollable */}
             <div className="max-h-[400px] overflow-y-auto pr-2 -mr-2 space-y-2">
+              {buyersLoading && <p className="text-xs text-muted-foreground text-center py-4">Loading buyers…</p>}
+              {!buyersLoading && filteredBuyers.length === 0 && (
+                <p className="text-xs text-muted-foreground text-center py-4">No buyers in this workspace yet. Add buyers in Dispo.</p>
+              )}
               {filteredBuyers.map((buyer) => (
                   <div
                     key={buyer.id}

@@ -1,3 +1,4 @@
+import { resolveAppointmentOrganization } from "../_shared/appointment-org.ts";
 import { reportError } from "../_shared/report-error.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -312,12 +313,13 @@ async function toolScheduleAppointment(supabase: any, call: any, args: any) {
 
   if (!agentCall) return { success: false, error: "Call record not found" };
 
+  const organizationId = await resolveAppointmentOrganization(supabase, agentCall.organization_id, agentCall.property_id);
   const scheduledTime = new Date(`${date}T${time}`);
 
   const { data: appt, error } = await supabase
     .from("appointments")
     .insert({
-      organization_id: agentCall.organization_id,
+      organization_id: organizationId,
       created_by: agentCall.user_id,
       assigned_to: agentCall.user_id,
       property_id: agentCall.property_id,
@@ -335,13 +337,15 @@ async function toolScheduleAppointment(supabase: any, call: any, args: any) {
   }
 
   // Mark the call as having scheduled an appointment
-  await supabase
+  const { error: callUpdateError } = await supabase
     .from("voice_agent_calls")
     .update({
       appointment_scheduled: true,
       appointment_time: scheduledTime.toISOString(),
     })
     .eq("vapi_call_id", call?.id);
+
+  if (callUpdateError) console.error("Failed to mark call appointment scheduled:", callUpdateError);
 
   return { success: true, appointment_id: appt?.id, message: `Appointment scheduled for ${date} at ${time}` };
 }

@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { refreshQueueCounts } from "@/lib/queue-population";
 import {
   Table,
   TableBody,
@@ -112,6 +113,7 @@ export function QueueContactsTable({
         .delete()
         .eq("id", contactId);
       if (error) throw error;
+      await refreshQueueCounts(queueId);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["queue-contacts", queueId] });
@@ -127,10 +129,12 @@ export function QueueContactsTable({
         .update({ status: "skipped" })
         .in("id", ids);
       if (error) throw error;
+      await refreshQueueCounts(queueId);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["queue-contacts", queueId] });
       setSelectedIds(new Set());
+      queryClient.invalidateQueries({ queryKey: ["call-queue", queueId] });
       toast.success("Contacts skipped");
     },
   });
@@ -142,6 +146,7 @@ export function QueueContactsTable({
         .delete()
         .in("id", ids);
       if (error) throw error;
+      await refreshQueueCounts(queueId);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["queue-contacts", queueId] });

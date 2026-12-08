@@ -28,6 +28,8 @@ interface CompData {
   saleDate: string;
   quality: "excellent" | "good";
   saleType: string;
+  lat?: number | null;
+  lng?: number | null;
 }
 
 interface BuyerData {
@@ -59,33 +61,6 @@ interface PropertyDetailMapProps {
   buyers?: BuyerData[];
   showBuyers?: boolean;
   onCloseBuyersView?: () => void;
-}
-
-// Generate mock coordinates around a center point
-function generateMockCoords(
-  centerLat: number,
-  centerLng: number,
-  index: number,
-  distance: number
-): [number, number] {
-  const angle = (index * 90 + 45) * (Math.PI / 180);
-  const latOffset = Math.cos(angle) * (distance / 69);
-  const lngOffset = Math.sin(angle) * (distance / 54.6);
-  return [centerLat + latOffset, centerLng + lngOffset];
-}
-
-// Generate buyer location coordinates (more spread out)
-function generateBuyerCoords(
-  centerLat: number,
-  centerLng: number,
-  index: number
-): [number, number] {
-  // Spread buyers in a circular pattern around the property
-  const angle = (index * 45 + 22.5) * (Math.PI / 180);
-  const distance = 0.3 + (index % 3) * 0.4; // Vary distance: 0.3 to 1.1 miles
-  const latOffset = Math.cos(angle) * (distance / 69);
-  const lngOffset = Math.sin(angle) * (distance / 54.6);
-  return [centerLat + latOffset, centerLng + lngOffset];
 }
 
 export function PropertyDetailMap({ 
@@ -215,8 +190,9 @@ export function PropertyDetailMap({
         dashArray: "5, 5",
       }).addTo(map);
 
-      buyers.forEach((buyer, index) => {
-        const [lat, lng] = generateBuyerCoords(centerLat, centerLng, index);
+      // Buyers have no stored map location, so they are listed in the panel, not plotted.
+      buyers.filter(() => false).forEach((buyer) => {
+        const [lat, lng] = [centerLat, centerLng];
         bounds.extend([lat, lng]);
 
         const isFlipper = buyer.buyerType === "flipper";
@@ -285,7 +261,8 @@ export function PropertyDetailMap({
 
       // Comp markers
       comps.forEach((comp, index) => {
-        const [lat, lng] = generateMockCoords(centerLat, centerLng, index, comp.distanceMiles);
+        if (comp.lat == null || comp.lng == null) return; // only plot real coordinates
+        const [lat, lng] = [comp.lat, comp.lng];
         bounds.extend([lat, lng]);
 
         const isExcellent = comp.quality === "excellent";
@@ -322,16 +299,16 @@ export function PropertyDetailMap({
                 border-radius: 4px;
                 background: ${isExcellent ? "#dcfce7" : "#fef9c3"};
                 color: ${isExcellent ? "#166534" : "#854d0e"};
-              ">${comp.similarity}% Match</span>
+              ">${comp.similarity != null ? comp.similarity + "% Match" : "Comp"}</span>
               <span style="font-size: 10px; color: #64748b;">${comp.saleType}</span>
             </div>
-            <div style="font-weight: 700; font-size: 16px; color: #10b981;">$${comp.salePrice.toLocaleString()}</div>
-            <div style="font-size: 11px; color: #64748b;">$${comp.pricePerSqft}/sqft • ${comp.distanceMiles} mi</div>
+            <div style="font-weight: 700; font-size: 16px; color: #10b981;">${comp.salePrice != null ? "$" + comp.salePrice.toLocaleString() : "—"}</div>
+            <div style="font-size: 11px; color: #64748b;">${comp.pricePerSqft != null ? "$" + comp.pricePerSqft + "/sqft" : "—"} • ${comp.distanceMiles != null ? comp.distanceMiles + " mi" : "—"}</div>
             <div style="font-size: 11px; margin-top: 4px;">
-              ${comp.beds} bd • ${comp.baths} ba • ${comp.sqft.toLocaleString()} sqft
+              ${comp.beds ?? "—"} bd • ${comp.baths ?? "—"} ba • ${comp.sqft != null ? comp.sqft.toLocaleString() : "—"} sqft
             </div>
             <div style="font-size: 10px; color: #64748b; margin-top: 4px;">
-              Sold ${new Date(comp.saleDate).toLocaleDateString()}
+              ${comp.saleDate ? "Sold " + new Date(comp.saleDate).toLocaleDateString() : ""}
             </div>
           </div>
         `);
@@ -366,6 +343,11 @@ export function PropertyDetailMap({
 
   return (
     <div className="relative h-full w-full">
+      {subjectProperty.latitude == null && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[1000] rounded-md bg-background/95 px-3 py-1.5 text-xs text-muted-foreground shadow">
+          This property has no saved map location yet
+        </div>
+      )}
       <div ref={mapRef} className="h-full w-full" />
       
       {/* Ensure zoom controls are visible and not clipped */}

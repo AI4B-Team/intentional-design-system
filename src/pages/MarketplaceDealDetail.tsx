@@ -45,7 +45,12 @@ import {
   Calculator,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useMockDeals, MarketplaceDeal } from "@/hooks/useMockDeals";
+import { useMarketplaceDeal, MarketplaceDeal, fmtMoney, fmtNum } from "@/hooks/useMarketplaceDeals";
+import { useSubjectComps, useOrgCashBuyers, buyerName, buyerType } from "@/hooks/useDealData";
+import { useQuery } from "@tanstack/react-query";
+import { ComingSoon } from "@/components/shared/ComingSoon";
+import { supabase } from "@/integrations/supabase/client";
+import { useCurrentOrganizationId } from "@/hooks/useOrganizationId";
 import { PropertyDetailMap } from "@/components/marketplace-deals/PropertyDetailMap";
 import { ContactPanel } from "@/components/marketplace-deals/ContactPanel";
 import { BuyersPanel } from "@/components/marketplace-deals/BuyersPanel";
@@ -129,28 +134,6 @@ const contentTabs = [
   { id: "analysis", label: "Analysis", icon: Calculator },
 ];
 
-// Mock additional images
-const mockImages = [
-  "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=800&q=80",
-  "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&q=80",
-  "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&q=80",
-  "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800&q=80",
-  "https://images.unsplash.com/photo-1605276374104-dee2a0ed3cd6?w=800&q=80",
-  "https://images.unsplash.com/photo-1583608205776-bfd35f0d9f83?w=800&q=80",
-  "https://images.unsplash.com/photo-1600047509807-ba8f99d2cdde?w=800&q=80",
-  "https://images.unsplash.com/photo-1558036117-15d82a90b9b1?w=800&q=80",
-  "https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=800&q=80",
-  "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=800&q=80",
-];
-
-// Mock contact data
-const mockContact = {
-  name: "Carolina Vassalo Coimbra",
-  phone: "(305) 851-2820",
-  email: "carolina45@gmail.com",
-  type: "agent" as "agent" | "seller",
-};
-
 // Session storage keys for persistent preferences
 const DETAIL_VIEW_MODE_KEY = "marketplace-detail-view-mode";
 const DETAIL_LAYOUT_MODE_KEY = "marketplace-detail-layout-mode";
@@ -195,15 +178,27 @@ export default function MarketplaceDealDetail() {
   // Use shared saved deals hook
   const { isSaved, toggleSave } = useSavedDeals();
 
-  // Get deal data from mock
-  const { deals } = useMockDeals({
-    filters: { address: "", leadType: "all", homeTypes: [], priceMin: "", priceMax: "", bedsMin: "", bathsMin: "" },
-    sortBy: "newest",
-    page: 1,
-    perPage: 100,
+  const orgId = useCurrentOrganizationId();
+  const { data: deal, isLoading: dealLoading } = useMarketplaceDeal(id);
+  const { data: realComps = [] } = useSubjectComps(deal?.propertyId, deal ? { sqft: deal.sqft, beds: deal.beds, baths: deal.baths } : undefined);
+  const { data: orgBuyers = [] } = useOrgCashBuyers();
+  // Listing contact = the workspace's Dispo contact details (dispo_settings)
+  const { data: dispoContact } = useQuery({
+    queryKey: ["dispo-contact", orgId],
+    enabled: !!orgId,
+    queryFn: async () => {
+      const { data } = await supabase.from("dispo_settings").select("company_name, company_phone, company_email, email_from_name").eq("organization_id", orgId!).maybeSingle();
+      return data;
+    },
   });
 
-  const deal = deals.find((d) => d.id === id) || deals[0];
+  if (dealLoading) {
+    return (
+      <AppLayout>
+        <div className="text-center py-12 text-muted-foreground">Loading deal…</div>
+      </AppLayout>
+    );
+  }
 
   if (!deal) {
     return (
@@ -218,68 +213,14 @@ export default function MarketplaceDealDetail() {
     );
   }
 
-  // Use deal's main image + mock additional images
-  const images = [deal.imageUrl, ...mockImages.slice(0, 9)];
-
-  // Mock retail comps data for map
-  const retailComps = [
-    {
-      id: "r1",
-      address: "14234 Maple Lane",
-      beds: deal.beds,
-      baths: deal.baths,
-      sqft: deal.sqft + 120,
-      salePrice: deal.arv + 5000,
-      pricePerSqft: Math.round((deal.arv + 5000) / (deal.sqft + 120)),
-      distanceMiles: 0.3,
-      similarity: 95,
-      saleDate: "2025-12-15",
-      quality: "excellent" as const,
-      saleType: "Standard",
-    },
-    {
-      id: "r2",
-      address: "7892 Oak Street",
-      beds: deal.beds,
-      baths: deal.baths,
-      sqft: deal.sqft - 80,
-      salePrice: deal.arv - 8000,
-      pricePerSqft: Math.round((deal.arv - 8000) / (deal.sqft - 80)),
-      distanceMiles: 0.5,
-      similarity: 92,
-      saleDate: "2025-11-28",
-      quality: "excellent" as const,
-      saleType: "Standard",
-    },
-    {
-      id: "r3",
-      address: "2456 Pine Drive",
-      beds: deal.beds + 1,
-      baths: deal.baths,
-      sqft: deal.sqft + 350,
-      salePrice: deal.arv + 35000,
-      pricePerSqft: Math.round((deal.arv + 35000) / (deal.sqft + 350)),
-      distanceMiles: 0.8,
-      similarity: 78,
-      saleDate: "2025-10-10",
-      quality: "good" as const,
-      saleType: "Standard",
-    },
-    {
-      id: "r4",
-      address: "9821 Cedar Way",
-      beds: deal.beds - 1,
-      baths: deal.baths - 0.5,
-      sqft: deal.sqft - 300,
-      salePrice: deal.arv - 25000,
-      pricePerSqft: Math.round((deal.arv - 25000) / (deal.sqft - 300)),
-      distanceMiles: 1.1,
-      similarity: 72,
-      saleDate: "2025-09-22",
-      quality: "good" as const,
-      saleType: "Standard",
-    },
-  ];
+  const images = deal.images?.length ? deal.images : deal.imageUrl ? [deal.imageUrl] : [];
+  const contact = {
+    name: dispoContact?.email_from_name || dispoContact?.company_name || "Add contact in Dispo Settings",
+    phone: dispoContact?.company_phone || "",
+    email: dispoContact?.company_email || "",
+    type: "seller" as "agent" | "seller",
+  };
+  const retailComps = realComps.filter((c) => c.salePrice != null);
 
   const handlePrevImage = () => {
     setCurrentImageIndex((prev) => (prev === 0 ? images.length - 1 : prev - 1));
@@ -299,31 +240,19 @@ export default function MarketplaceDealDetail() {
     sqft: deal.sqft,
     price: deal.price,
     arv: deal.arv,
+    latitude: deal.lat ?? undefined,
+    longitude: deal.lng ?? undefined,
   };
 
-  // Mock buyers data for map
-  const mockBuyersForMap = [
-    { id: "1", name: "Marcus Johnson", company: "Johnson Investments LLC", buyerType: "flipper" as const, maxPrice: 350000, isVerified: true, dealsCompleted: 23 },
-    { id: "2", name: "Sarah Chen", company: "Coastal Rentals Group", buyerType: "landlord" as const, maxPrice: 400000, isVerified: true, dealsCompleted: 45 },
-    { id: "3", name: "David Williams", buyerType: "flipper" as const, maxPrice: 275000, isVerified: false, dealsCompleted: 12 },
-    { id: "4", name: "Elena Rodriguez", company: "ER Property Holdings", buyerType: "landlord" as const, maxPrice: 500000, isVerified: true, dealsCompleted: 31 },
-    { id: "5", name: "Mike Thompson", buyerType: "flipper" as const, maxPrice: 225000, isVerified: false, dealsCompleted: 8 },
-    { id: "6", name: "Jessica Palmer", company: "Palm Realty Ventures", buyerType: "landlord" as const, maxPrice: 450000, isVerified: true, dealsCompleted: 28 },
-    { id: "7", name: "Robert Kim", buyerType: "flipper" as const, maxPrice: 300000, isVerified: true, dealsCompleted: 15 },
-    { id: "8", name: "Amanda Foster", company: "Foster Capital Group", buyerType: "landlord" as const, maxPrice: 600000, isVerified: true, dealsCompleted: 52 },
-  ];
-
-  // Filter buyers based on current view mode
-  const filteredBuyersForMap = viewMode === "flip" 
-    ? mockBuyersForMap.filter(b => b.buyerType === "flipper")
-    : viewMode === "hold"
-    ? mockBuyersForMap.filter(b => b.buyerType === "landlord")
-    : mockBuyersForMap;
-
-  const handleDownloadPdf = () => {
-    toast.success("Generating PDF report...");
-    // In real implementation, this would generate and download a PDF
-  };
+  const buyersForMap = orgBuyers.map((b) => ({
+    id: b.id,
+    name: buyerName(b),
+    company: b.company_name || undefined,
+    buyerType: buyerType(b),
+    maxPrice: b.max_price ?? undefined,
+    isVerified: !!b.is_verified,
+    dealsCompleted: b.deals_purchased ?? undefined,
+  }));
 
   return (
     <AppLayout fullWidth={layoutMode === "split"}>
@@ -392,8 +321,8 @@ export default function MarketplaceDealDetail() {
               className="gap-2"
               onClick={async () => {
                 const shareData = {
-                  title: `${deal.address} - $${deal.price.toLocaleString()}`,
-                  text: `Check out this property: ${deal.address}, ${deal.city}, ${deal.state} - ${deal.beds} bed, ${deal.baths} bath, ${deal.sqft.toLocaleString()} sqft for $${deal.price.toLocaleString()}`,
+                  title: `${deal.address} - ${fmtMoney(deal.price)}`,
+                  text: `Check out this property: ${deal.address}, ${deal.city}, ${deal.state} - ${fmtNum(deal.beds)} bed, ${fmtNum(deal.baths)} bath, ${fmtNum(deal.sqft)} sqft for ${fmtMoney(deal.price)}`,
                   url: window.location.href,
                 };
                 
@@ -424,14 +353,12 @@ export default function MarketplaceDealDetail() {
             </Button>
 
             {/* PDF Download */}
-            <Button
-              variant="ghost"
-              className="gap-2"
-              onClick={handleDownloadPdf}
-            >
-              <Download className="h-4 w-4" />
-              PDF
-            </Button>
+            <ComingSoon>
+              <Button variant="ghost" className="gap-2" disabled>
+                <Download className="h-4 w-4" />
+                PDF
+              </Button>
+            </ComingSoon>
           </div>
         </div>
 
@@ -446,7 +373,7 @@ export default function MarketplaceDealDetail() {
               <PropertyDetailMap
                 subjectProperty={subjectForMap}
                 comps={retailComps}
-                buyers={mockBuyersForMap}
+                buyers={buyersForMap}
                 showBuyers={showBuyersOnMap}
                 onCloseBuyersView={() => setShowBuyersOnMap(false)}
               />
@@ -469,11 +396,15 @@ export default function MarketplaceDealDetail() {
                 className="relative flex-[3] rounded-xl overflow-hidden cursor-pointer"
                 onClick={() => setGalleryOpen(true)}
               >
-                <img
-                  src={images[currentImageIndex]}
-                  alt={deal.address}
-                  className="w-full h-full object-cover hover:opacity-95 transition-opacity"
-                />
+                {images.length ? (
+                  <img
+                    src={images[currentImageIndex]}
+                    alt={deal.address}
+                    className="w-full h-full object-cover hover:opacity-95 transition-opacity"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-muted flex items-center justify-center text-sm text-muted-foreground">No photos added</div>
+                )}
 
                 {/* Status Badge */}
                 <Badge className="absolute top-3 left-3 text-xs font-medium px-2 py-0.5 rounded shadow-md bg-primary text-primary-foreground">
@@ -511,18 +442,9 @@ export default function MarketplaceDealDetail() {
 
                 {/* Media Controls - Bottom Right */}
                 <div className="absolute bottom-3 right-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <Button size="sm" variant="secondary" className="bg-white/90 hover:bg-white gap-1.5 h-8 text-xs">
-                    <Rotate3d className="h-3.5 w-3.5" />
-                    3D Tour
-                  </Button>
-                  <Button size="sm" variant="secondary" className="bg-white/90 hover:bg-white gap-1.5 h-8 text-xs">
-                    <Video className="h-3.5 w-3.5" />
-                    Videos
-                  </Button>
-                  <Button size="sm" variant="secondary" className="bg-white/90 hover:bg-white gap-1.5 h-8 text-xs">
-                    <MapPin className="h-3.5 w-3.5" />
-                    Street View
-                  </Button>
+                  <ComingSoon><Button size="sm" variant="secondary" disabled className="bg-white/90 gap-1.5 h-8 text-xs"><Rotate3d className="h-3.5 w-3.5" />3D Tour</Button></ComingSoon>
+                  <ComingSoon><Button size="sm" variant="secondary" disabled className="bg-white/90 gap-1.5 h-8 text-xs"><Video className="h-3.5 w-3.5" />Videos</Button></ComingSoon>
+                  <ComingSoon><Button size="sm" variant="secondary" disabled className="bg-white/90 gap-1.5 h-8 text-xs"><MapPin className="h-3.5 w-3.5" />Street View</Button></ComingSoon>
                 </div>
               </div>
 
@@ -650,24 +572,24 @@ export default function MarketplaceDealDetail() {
                         <div className="flex items-center gap-2 mb-1">
                           <p className="text-sm text-muted-foreground">Contact</p>
                           <Badge variant="secondary" className="text-xs">
-                            {mockContact.type === "agent" ? "Agent" : "Seller"}
+                            {contact.type === "agent" ? "Agent" : "Seller"}
                           </Badge>
                         </div>
-                        <h3 className="text-lg font-semibold mb-2">{mockContact.name}</h3>
+                        <h3 className="text-lg font-semibold mb-2">{contact.name}</h3>
                         <div className="space-y-1">
                           <a
-                            href={`tel:${mockContact.phone}`}
+                            href={`tel:${contact.phone}`}
                             className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
                           >
                             <Phone className="h-4 w-4" />
-                            {mockContact.phone}
+                            {contact.phone}
                           </a>
                           <a
-                            href={`mailto:${mockContact.email}`}
+                            href={`mailto:${contact.email}`}
                             className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
                           >
                             <Mail className="h-4 w-4" />
-                            {mockContact.email}
+                            {contact.email}
                           </a>
                         </div>
                       </div>
@@ -730,11 +652,11 @@ export default function MarketplaceDealDetail() {
                               key={template.id}
                               onClick={() => {
                                 const filledMessage = template.message
-                                  .replace("{agentName}", mockContact.name.split(" ")[0])
+                                  .replace("{agentName}", contact.name.split(" ")[0])
                                   .replace("{address}", deal.address)
-                                  .replace("{price}", `$${Math.round(deal.price * 0.9).toLocaleString()}`)
-                                  .replace("{priceRange}", `$${Math.round(deal.price * 0.85).toLocaleString()} - $${Math.round(deal.price * 0.92).toLocaleString()}`)
-                                  .replace("{loanAmount}", `$${Math.round(deal.price * 0.97).toLocaleString()}`);
+                                  .replace("{price}", fmtMoney(deal.price))
+                                  .replace("{priceRange}", fmtMoney(deal.price))
+                                  .replace("{loanAmount}", fmtMoney(deal.price));
                                 setMessage(filledMessage);
                               }}
                               className="px-2.5 py-1.5 text-xs rounded-md bg-muted hover:bg-muted/80 transition-colors"
@@ -761,14 +683,14 @@ export default function MarketplaceDealDetail() {
                         className="flex-1 min-h-[80px] text-sm resize-none"
                       />
                       <div className="flex flex-col gap-2">
-                        <Button className="gap-2 whitespace-nowrap" disabled={!message.trim()}>
+                        <ComingSoon><Button className="gap-2 whitespace-nowrap" disabled>
                           <Send className="h-4 w-4" />
                           Send
-                        </Button>
-                        <Button variant="secondary" className="gap-2 text-xs whitespace-nowrap" size="sm">
+                        </Button></ComingSoon>
+                        <ComingSoon><Button variant="secondary" disabled className="gap-2 text-xs whitespace-nowrap" size="sm">
                           <Mail className="h-3.5 w-3.5" />
                           Campaign
-                        </Button>
+                        </Button></ComingSoon>
                       </div>
                     </div>
                   </Card>
@@ -790,7 +712,7 @@ export default function MarketplaceDealDetail() {
 
                   {/* Contact Panel - Collapsible */}
                   <ContactPanel
-                    contact={mockContact}
+                    contact={contact}
                     propertyAddress={deal.address}
                     propertyPrice={deal.price}
                   />

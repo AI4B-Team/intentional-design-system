@@ -21,6 +21,10 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { getPropertyByAddress } from "@/lib/attom";
+import { pullSoldComps, saveCompSearch } from "@/lib/attomComps";
+import { arvFromComps } from "@/lib/dealMatching";
+import { Link } from "react-router-dom";
 
 interface QuickARVModalProps {
   open: boolean;
@@ -32,18 +36,18 @@ interface CompResult {
   address: string;
   salePrice: number;
   saleDate: string;
-  beds: number;
-  baths: number;
-  sqft: number;
-  distance: number;
-  pricePerSqft: number;
+  beds: number | null;
+  baths: number | null;
+  sqft: number | null;
+  distance: number | null;
+  pricePerSqft: number | null;
 }
 
 interface ARVResult {
   arvLow: number;
   arvMid: number;
   arvHigh: number;
-  avgPricePerSqft: number;
+  avgPricePerSqft: number | null;
   comps: CompResult[];
 }
 
@@ -68,81 +72,53 @@ export function QuickARVModal({ open, onOpenChange, onCreateFullAnalysis }: Quic
     sqft: "",
   });
 
+  const [notice, setNotice] = React.useState<string | null>(null);
+
+  // Real lookup: subject from ATTOM, recorded sales nearby, ARV from those sales only.
   const handleSearch = async () => {
     if (!formData.address) return;
-
     setIsSearching(true);
     setResult(null);
-
-    // Simulate API call - in production this would call a real comps API
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-
-    // Mock data for demonstration
-    const mockComps: CompResult[] = [
-      {
-        address: "125 Oak Lane",
-        salePrice: 285000,
-        saleDate: "2024-01-15",
-        beds: 3,
-        baths: 2,
-        sqft: 1850,
-        distance: 0.3,
-        pricePerSqft: 154,
-      },
-      {
-        address: "89 Maple Drive",
-        salePrice: 275000,
-        saleDate: "2024-01-08",
-        beds: 3,
-        baths: 2,
-        sqft: 1780,
-        distance: 0.5,
-        pricePerSqft: 155,
-      },
-      {
-        address: "342 Elm Street",
-        salePrice: 295000,
-        saleDate: "2023-12-20",
-        beds: 4,
-        baths: 2,
-        sqft: 2000,
-        distance: 0.7,
-        pricePerSqft: 148,
-      },
-      {
-        address: "201 Pine Court",
-        salePrice: 265000,
-        saleDate: "2023-12-05",
-        beds: 3,
-        baths: 2,
-        sqft: 1720,
-        distance: 0.8,
-        pricePerSqft: 154,
-      },
-      {
-        address: "567 Cedar Ave",
-        salePrice: 280000,
-        saleDate: "2023-11-28",
-        beds: 3,
-        baths: 2.5,
-        sqft: 1880,
-        distance: 1.1,
-        pricePerSqft: 149,
-      },
-    ];
-
-    const avgPrice = mockComps.reduce((sum, c) => sum + c.salePrice, 0) / mockComps.length;
-    const avgPricePerSqft = mockComps.reduce((sum, c) => sum + c.pricePerSqft, 0) / mockComps.length;
-
-    setResult({
-      arvLow: Math.round(avgPrice * 0.95),
-      arvMid: Math.round(avgPrice),
-      arvHigh: Math.round(avgPrice * 1.05),
-      avgPricePerSqft: Math.round(avgPricePerSqft),
-      comps: mockComps,
-    });
-
-    setIsSearching(false);
+    setNotice(null);
+    try {
+      const [street, ...rest] = formData.address.split(",");
+      const tail = rest.join(",").trim();
+      const zip = tail.match(/\b\d{5}\b/)?.[0] || "";
+      const prop = await getPropertyByAddress(street.trim(), tail, "", "");
+      if ((prop as { error?: string }).error?.includes("not configured")) { setNotice("not_configured"); return; }
+      const lat = prop.success ? prop.data?.latitude : null;
+      const lng = prop.success ? prop.data?.longitude : null;
+      if (lat == null && !zip) { setNotice("We couldn't locate that address. Include city, state and ZIP."); return; }
+      const pull = await pullSoldComps({ latitude: lat, longitude: lng, postalcode: zip || null, radius: 1, months: 6 });
+      if (pull.status === "not_configured") { setNotice("not_configured"); return; }
+      if (pull.status === "error") { setNotice(pull.message); return; }
+      const comps: CompResult[] = pull.comps
+        .filter((c) => c.sale_price && c.sale_price > 0)
+        .slice(0, 10)
+        .map((c) => ({
+          address: c.address || "—", salePrice: c.sale_price as number, saleDate: c.sale_date || "",
+          beds: c.beds, baths: c.baths, sqft: c.sqft, distance: c.distance_miles,
+          pricePerSqft: c.sqft ? Math.round((c.sale_price as number) / c.sqft) : null,
+        }));
+      const subjectSqft = Number(formData.sqft) || (prop.success ? prop.data?.sqft ?? null : null);
+      const arv = arvFromComps({ sqft: subjectSqft }, comps.map((c) => ({ salePrice: c.salePrice, sqft: c.sqft })));
+      if (!arv) { setNotice("No comps found for this address."); return; }
+      const ppsf = comps.map((c) => c.pricePerSqft).filter((n): n is number => n != null);
+      const useSqft = arv.method === "price_per_sqft" && subjectSqft && ppsf.length;
+      const prices = comps.map((c) => c.salePrice);
+      setResult({
+        arvLow: useSqft ? Math.round(Math.min(...ppsf) * subjectSqft!) : Math.min(...prices),
+        arvMid: arv.arv,
+        arvHigh: useSqft ? Math.round(Math.max(...ppsf) * subjectSqft!) : Math.max(...prices),
+        avgPricePerSqft: arv.avgPricePerSqft,
+        comps,
+      });
+      await saveCompSearch({ address: formData.address, city: "", state: "", zip, params: { ...formData }, comps: pull.comps });
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Comps lookup failed");
+    } finally {
+      setIsSearching(false);
+    }
   };
 
   const handleCreateAnalysis = () => {
@@ -235,6 +211,14 @@ export function QuickARVModal({ open, onOpenChange, onCreateFullAnalysis }: Quic
           </Button>
         </div>
 
+        {notice && (
+          <Card className="mt-6 p-4 text-center text-small text-muted-foreground">
+            {notice === "not_configured" ? (
+              <>Connect ATTOM to pull comps. <Link to="/settings/integrations" className="text-primary underline">Open Integrations</Link></>
+            ) : notice}
+          </Card>
+        )}
+
         {/* Results */}
         {result && (
           <div className="mt-6 space-y-4">
@@ -254,7 +238,7 @@ export function QuickARVModal({ open, onOpenChange, onCreateFullAnalysis }: Quic
                   </div>
                 </div>
                 <div className="text-tiny text-muted-foreground mt-2">
-                  Avg ${result.avgPricePerSqft}/sqft based on {result.comps.length} comps
+                  {result.avgPricePerSqft != null ? `Avg $${result.avgPricePerSqft}/sqft · ` : ""}Based on {result.comps.length} recorded sales
                 </div>
               </div>
             </Card>
@@ -273,7 +257,7 @@ export function QuickARVModal({ open, onOpenChange, onCreateFullAnalysis }: Quic
                         <div>
                           <div className="text-small font-medium">{comp.address}</div>
                           <div className="text-tiny text-muted-foreground">
-                            {comp.beds}bd/{comp.baths}ba · {comp.sqft.toLocaleString()} sqft · {comp.distance} mi away
+                            {comp.beds ?? "—"}bd/{comp.baths ?? "—"}ba · {comp.sqft != null ? comp.sqft.toLocaleString() : "—"} sqft{comp.distance != null ? ` · ${comp.distance} mi away` : ""}
                           </div>
                         </div>
                       </div>
@@ -282,7 +266,7 @@ export function QuickARVModal({ open, onOpenChange, onCreateFullAnalysis }: Quic
                           {formatCurrency(comp.salePrice)}
                         </div>
                         <div className="text-tiny text-muted-foreground">
-                          ${comp.pricePerSqft}/sqft
+                          {comp.pricePerSqft != null ? `$${comp.pricePerSqft}/sqft` : "—"}
                         </div>
                       </div>
                     </div>

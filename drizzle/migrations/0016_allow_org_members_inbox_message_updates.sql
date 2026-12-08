@@ -1,0 +1,1 @@
+ALTER POLICY "Users can update org inbox messages" ON public.inbox_messages WITH CHECK (((organization_id IS NULL AND user_id = auth.uid()) OR organization_id = ANY(public.user_org_ids())));

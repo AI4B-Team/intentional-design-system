@@ -1,1165 +1,313 @@
 import * as React from "react";
+import { useSearchParams } from "react-router-dom";
+import { AlertTriangle, ArrowLeft, ChevronRight, DollarSign, FileSignature, FolderOpen, Home, LayoutGrid, List, Loader2, MapPin, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
-} from "@/components/ui/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import {
-  Plus,
-  Search,
-  FileText,
-  Download,
-  Trash2,
-  Edit,
-  Eye,
-  FolderOpen,
-  LayoutGrid,
-  List,
-  SlidersHorizontal,
-  Menu,
-  Palette,
-  Copy,
-  FolderInput,
-  Star,
-  FileCheck,
-  Camera,
-  ScrollText,
-  FilePlus2,
-  Check,
-  ShieldCheck,
-  DollarSign,
-  Megaphone,
-  FileSignature,
-  Shield,
-  Receipt,
-  Users,
-  Wrench,
-  SearchCheck,
-  Scale,
-  Building2,
-  Landmark,
-  Home,
-  ChevronRight,
-  ArrowLeft,
-  MapPin,
-  Banknote,
-  ClipboardList,
-  Key,
-  Hammer,
-  FileSpreadsheet,
-} from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { format } from "date-fns";
-import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { POFManager } from "@/components/documents/POFManager";
+import { FolderCard } from "@/components/documents/FolderCard";
+import { iconForFolder, type FolderTile } from "@/components/documents/folder-meta";
+import { DocumentList } from "@/components/documents/DocumentList";
+import { UploadZone } from "@/components/documents/UploadZone";
+import { ConfirmDialog, PickerDialog, TextPromptDialog } from "@/components/documents/DocumentDialogs";
+import { folderPathLabel, useFileActions } from "@/components/documents/FileActions";
+import { SignedContractsView, useCompletedEnvelopes } from "@/components/documents/SignedContractsView";
+import { PendingCustomizationBanner } from "@/components/documents/PendingCustomizationBanner";
+import { useDocumentFiles, useDocumentFolders, useDocumentMutations, useFolderStats, useLinkOptions, type FolderRow } from "@/hooks/useDocuments";
+import { descendantIds, folderPath, friendlyDocumentError, hasActiveFilters, matchesDocumentFilters, normalizeFolderName, type DocumentKind, type FolderColor } from "@/lib/documents";
 
-type FolderColor = "blue" | "purple" | "green" | "orange" | "rose";
-
-interface DocumentFolder {
-  id: string;
-  name: string;
-  icon: React.ElementType;
-  fileCount: number;
-  lastModified: Date;
-  color: FolderColor;
-  isFavorite: boolean;
-  parentId: string | null;
-  isPropertyFolder?: boolean;
-}
-
-const folderColors: Record<FolderColor, {
-  tab: string;
-  card: string;
-  accent: string;
-  text: string;
-  iconBg: string;
-  name: string;
-}> = {
-  blue: {
-    tab: "bg-blue-200",
-    card: "bg-blue-50",
-    accent: "bg-blue-100/50",
-    text: "text-blue-600",
-    iconBg: "bg-blue-100",
-    name: "Blue",
-  },
-  purple: {
-    tab: "bg-purple-200",
-    card: "bg-purple-50",
-    accent: "bg-purple-100/50",
-    text: "text-purple-600",
-    iconBg: "bg-purple-100",
-    name: "Purple",
-  },
-  green: {
-    tab: "bg-emerald-200",
-    card: "bg-emerald-50",
-    accent: "bg-emerald-100/50",
-    text: "text-emerald-600",
-    iconBg: "bg-emerald-100",
-    name: "Green",
-  },
-  orange: {
-    tab: "bg-orange-200",
-    card: "bg-orange-50",
-    accent: "bg-orange-100/50",
-    text: "text-orange-600",
-    iconBg: "bg-orange-100",
-    name: "Orange",
-  },
-  rose: {
-    tab: "bg-rose-200",
-    card: "bg-rose-50",
-    accent: "bg-rose-100/50",
-    text: "text-rose-600",
-    iconBg: "bg-rose-100",
-    name: "Rose",
-  },
-};
-
-const colorOptions: FolderColor[] = ["blue", "purple", "green", "orange", "rose"];
-
-// Helper to create transaction sub-folders
-const createTransactionSubFolders = (parentId: string): DocumentFolder[] => [
-  { id: `${parentId}-photos`, name: "Property Photos", icon: Camera, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-contracts`, name: "Contracts", icon: FileCheck, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-disclosures`, name: "Disclosures", icon: ScrollText, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-title`, name: "Title & Escrow", icon: Landmark, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-inspections`, name: "Inspections", icon: SearchCheck, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-financing`, name: "Financing & POF", icon: Banknote, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-closing`, name: "Closing Documents", icon: Key, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-repairs`, name: "Repairs & Rehab", icon: Hammer, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-comps`, name: "Comps & Analysis", icon: FileSpreadsheet, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-  { id: `${parentId}-addendums`, name: "Addendums", icon: FilePlus2, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId },
-];
-
-const initialFolders: DocumentFolder[] = [
-  // Root level folders
-  {
-    id: "properties",
-    name: "Properties",
-    icon: Home,
-    fileCount: 12,
-    lastModified: new Date('2026-02-05'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  {
-    id: "templates",
-    name: "Templates",
-    icon: ClipboardList,
-    fileCount: 8,
-    lastModified: new Date('2026-01-28'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  {
-    id: "company-docs",
-    name: "Company Documents",
-    icon: Building2,
-    fileCount: 5,
-    lastModified: new Date('2026-02-01'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  {
-    id: "legal",
-    name: "Legal & Compliance",
-    icon: Scale,
-    fileCount: 3,
-    lastModified: new Date('2026-01-15'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  {
-    id: "marketing",
-    name: "Marketing Materials",
-    icon: Megaphone,
-    fileCount: 0,
-    lastModified: new Date('2026-01-22'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  {
-    id: "insurance",
-    name: "Insurance",
-    icon: Shield,
-    fileCount: 2,
-    lastModified: new Date('2025-12-18'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  {
-    id: "tax",
-    name: "Tax Documents",
-    icon: Receipt,
-    fileCount: 4,
-    lastModified: new Date('2026-01-10'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  {
-    id: "vendors",
-    name: "Contractors & Vendors",
-    icon: Wrench,
-    fileCount: 6,
-    lastModified: new Date('2026-02-03'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  {
-    id: "pof",
-    name: "Proof Of Funds",
-    icon: DollarSign,
-    fileCount: 2,
-    lastModified: new Date('2026-02-06'),
-    color: "blue",
-    isFavorite: false,
-    parentId: null,
-  },
-  
-  // Sample property transaction folders (children of "properties")
-  {
-    id: "prop-123-main",
-    name: "123 Main St Transaction",
-    icon: MapPin,
-    fileCount: 0,
-    lastModified: new Date(),
-    color: "green",
-    isFavorite: false,
-    parentId: "properties",
-    isPropertyFolder: true,
-  },
-  {
-    id: "prop-456-oak",
-    name: "456 Oak Ave Transaction",
-    icon: MapPin,
-    fileCount: 0,
-    lastModified: new Date(),
-    color: "purple",
-    isFavorite: false,
-    parentId: "properties",
-    isPropertyFolder: true,
-  },
-  {
-    id: "prop-789-elm",
-    name: "789 Elm Blvd Transaction",
-    icon: MapPin,
-    fileCount: 0,
-    lastModified: new Date(),
-    color: "orange",
-    isFavorite: false,
-    parentId: "properties",
-    isPropertyFolder: true,
-  },
-  
-  // Sub-folders for each property transaction
-  ...createTransactionSubFolders("prop-123-main"),
-  ...createTransactionSubFolders("prop-456-oak"),
-  ...createTransactionSubFolders("prop-789-elm"),
-  
-  // Template sub-folders
-  { id: "templates-contracts", name: "Contract Templates", icon: FileCheck, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId: "templates" },
-  { id: "templates-disclosures", name: "Disclosure Templates", icon: ScrollText, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId: "templates" },
-  { id: "templates-addendums", name: "Addendum Templates", icon: FilePlus2, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId: "templates" },
-  { id: "templates-letters", name: "Letter Templates", icon: FileText, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId: "templates" },
-  
-  // Company docs sub-folders
-  { id: "company-entity", name: "Entity Documents", icon: Building2, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId: "company-docs" },
-  { id: "company-licenses", name: "Licenses & Permits", icon: ShieldCheck, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId: "company-docs" },
-  { id: "company-bank", name: "Bank Statements", icon: Landmark, fileCount: 0, lastModified: new Date(), color: "blue", isFavorite: false, parentId: "company-docs" },
-];
-
-interface PendingTemplate {
-  id: string;
-  label: string;
-  addedAt: string;
-}
-
-function PendingCustomizationBanner() {
-  const [items, setItems] = React.useState<PendingTemplate[]>([]);
-
-  React.useEffect(() => {
-    try {
-      const raw = localStorage.getItem("documents_pending_customization");
-      if (raw) setItems(JSON.parse(raw));
-    } catch {}
-  }, []);
-
-  const dismiss = (id: string) => {
-    const next = items.filter((x) => x.id !== id);
-    setItems(next);
-    try {
-      localStorage.setItem("documents_pending_customization", JSON.stringify(next));
-    } catch {}
-  };
-
-  const dismissAll = () => {
-    setItems([]);
-    try {
-      localStorage.removeItem("documents_pending_customization");
-    } catch {}
-  };
-
-  if (items.length === 0) return null;
-
-  return (
-    <div className="mb-4 rounded-xl border border-primary/30 bg-primary/5 p-4">
-      <div className="flex items-start justify-between gap-3 mb-3">
-        <div className="flex items-center gap-2">
-          <Edit className="h-4 w-4 text-primary" />
-          <h3 className="text-sm font-semibold text-foreground">
-            Templates Flagged During Setup
-          </h3>
-        </div>
-        <button
-          onClick={dismissAll}
-          className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-        >
-          Dismiss All
-        </button>
-      </div>
-      <p className="text-xs text-muted-foreground mb-3">
-        You Marked These Templates To Customize Later. Open Any To Edit Clauses, Update Terms, Or Upload Your Own Version.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {items.map((t) => (
-          <div
-            key={t.id}
-            className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm"
-          >
-            <FileText className="h-4 w-4 text-primary" />
-            <span className="font-medium">{t.label}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-xs"
-              onClick={() => toast.info("Open Templates Folder To Edit", { description: t.label })}
-            >
-              Edit
-            </Button>
-            <button
-              onClick={() => dismiss(t.id)}
-              className="text-muted-foreground hover:text-foreground transition-colors text-xs"
-              aria-label="Dismiss"
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-
-interface FolderCardProps {
-  folder: DocumentFolder;
-  hasChildren: boolean;
-  onDelete: (id: string) => void;
-  onRename: (id: string) => void;
-  onChangeColor: (id: string, color: FolderColor) => void;
-  onDuplicate: (id: string) => void;
-  onToggleFavorite: (id: string) => void;
-  onDownload: (id: string) => void;
-  onOpen: (id: string) => void;
-}
-
-function FolderCard({
-  folder,
-  hasChildren,
-  onDelete,
-  onRename,
-  onChangeColor,
-  onDuplicate,
-  onToggleFavorite,
-  onDownload,
-  onOpen,
-}: FolderCardProps) {
-  const colors = folderColors[folder.color];
-  const Icon = folder.icon;
-
-  return (
-    <div className="relative group" onClick={() => onOpen(folder.id)}>
-      {/* Folder Tab */}
-      <div
-        className={cn(
-          "absolute -top-2 left-4 w-20 h-4 rounded-t-lg",
-          colors.tab
-        )}
-      />
-      
-      {/* Folder Body */}
-      <div
-        className={cn(
-          "relative rounded-xl p-4 min-h-[140px] transition-all duration-200 hover:shadow-lg cursor-pointer shadow-sm border border-border/30",
-          colors.card
-        )}
-      >
-        {/* Accent Strip */}
-        <div
-          className={cn(
-            "absolute top-0 left-0 right-0 h-2 rounded-t-xl",
-            colors.tab
-          )}
-        />
-
-        {/* Header */}
-        <div className="flex items-start justify-between mt-2">
-          <div className="flex items-center gap-2">
-            <Icon className={cn("h-5 w-5", colors.text)} />
-            <h3 className="font-semibold text-foreground text-sm leading-tight">{folder.name}</h3>
-            {folder.isFavorite && (
-              <Star className="h-4 w-4 text-warning fill-warning flex-shrink-0" />
-            )}
-          </div>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-              <button
-                className="p-1.5 rounded-lg bg-background/50 hover:bg-background text-muted-foreground transition-colors"
-              >
-                <Menu className="h-4 w-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48 bg-background border border-border shadow-lg z-50">
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger className="gap-2">
-                  <Palette className="h-4 w-4" />
-                  Change Color
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="bg-background border border-border shadow-lg">
-                  {colorOptions.map((color) => (
-                    <DropdownMenuItem
-                      key={color}
-                      className="gap-2"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onChangeColor(folder.id, color);
-                      }}
-                    >
-                      <div
-                        className={cn(
-                          "h-4 w-4 rounded-full",
-                          color === "blue" && "bg-blue-400",
-                          color === "purple" && "bg-purple-400",
-                          color === "green" && "bg-emerald-400",
-                          color === "orange" && "bg-orange-400",
-                          color === "rose" && "bg-rose-400"
-                        )}
-                      />
-                      {folderColors[color].name}
-                      {folder.color === color && (
-                        <Check className="h-4 w-4 ml-auto" />
-                      )}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuItem
-                className="gap-2"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRename(folder.id);
-                }}
-              >
-                <Edit className="h-4 w-4" />
-                Rename
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="gap-2"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDuplicate(folder.id);
-                }}
-              >
-                <Copy className="h-4 w-4" />
-                Duplicate
-              </DropdownMenuItem>
-              <DropdownMenuItem className="gap-2" disabled>
-                <FolderInput className="h-4 w-4" />
-                Move To
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="gap-2"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleFavorite(folder.id);
-                }}
-              >
-                <Star className={cn("h-4 w-4", folder.isFavorite && "fill-current")} />
-                {folder.isFavorite ? "Remove From Favorites" : "Add To Favorites"}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="gap-2"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDownload(folder.id);
-                }}
-              >
-                <Download className="h-4 w-4" />
-                Download
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="gap-2 text-destructive focus:text-destructive"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(folder.id);
-                }}
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
-        {/* File Count & Sub-folder indicator */}
-        <p className="text-sm mt-1 text-muted-foreground">
-          {folder.fileCount} Files
-          {hasChildren && (
-            <span className="ml-2 text-xs">• Has Sub-Folders</span>
-          )}
-        </p>
-
-        {/* Last Modified */}
-        <div
-          className={cn(
-            "absolute bottom-3 left-4 right-4 px-3 py-1.5 rounded-lg text-xs",
-            colors.accent
-          )}
-        >
-          <span className="text-muted-foreground">Last Modified: </span>
-          <span className="font-medium text-foreground">
-            {format(folder.lastModified, "MMM dd")}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
+const VIRTUAL = { properties: "properties", pof: "pof", signed: "signed" } as const;
+const ALL = "all";
 
 export default function Documents() {
-  const [searchQuery, setSearchQuery] = React.useState("");
-  const [folders, setFolders] = React.useState<DocumentFolder[]>(initialFolders);
-  const [viewMode, setViewMode] = React.useState<"grid" | "list">("grid");
-  const [currentFolderId, setCurrentFolderId] = React.useState<string | null>(null);
-  const [isAddDialogOpen, setIsAddDialogOpen] = React.useState(false);
-  const [isRenameDialogOpen, setIsRenameDialogOpen] = React.useState(false);
-  const [selectedFolderId, setSelectedFolderId] = React.useState<string | null>(null);
-  const [newFolderName, setNewFolderName] = React.useState("");
+  const { organization } = useOrganization();
+  const orgId = organization?.id;
+  const [params, setParams] = useSearchParams();
+  const current = params.get("folder");
+  const query = params.get("q") ?? "";
+  const filterProperty = params.get("property");
+  const filterContact = params.get("contact");
+  const filterKind = (params.get("type") as DocumentKind | null) ?? null;
+  const viewMode = params.get("view") === "list" ? "list" : "grid";
+  const [showFilters, setShowFilters] = React.useState(Boolean(filterProperty || filterContact || filterKind));
 
-  // Get current folder
-  const currentFolder = currentFolderId 
-    ? folders.find((f) => f.id === currentFolderId) 
-    : null;
-
-  // Build breadcrumb path
-  const getBreadcrumbPath = (): DocumentFolder[] => {
-    const path: DocumentFolder[] = [];
-    let folderId = currentFolderId;
-    
-    while (folderId) {
-      const folder = folders.find((f) => f.id === folderId);
-      if (folder) {
-        path.unshift(folder);
-        folderId = folder.parentId;
-      } else {
-        break;
-      }
-    }
-    
-    return path;
+  const setParam = (patch: Record<string, string | null>) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    for (const [k, v] of Object.entries(patch)) { if (v) n.set(k, v); else n.delete(k); }
+    return n;
+  }, { replace: "q" in patch });
+  const openFolder = (id: string | null) => setParam({ folder: id });
+  const openTemplates = async () => {
+    const t = allFolders.find((f) => f.parent_id === null && !f.property_id && f.name.toLowerCase() === "templates");
+    if (t) return openFolder(t.id);
+    try { await m.createFolder.mutateAsync({ name: "Templates", parentId: null }); const { data } = await supabase.from("document_folders").select("id").eq("organization_id", organization!.id).is("parent_id", null).eq("name", "Templates").maybeSingle(); if (data) openFolder(data.id); }
+    catch (e) { toast.error("Couldn't Open Templates", { description: friendlyDocumentError(e) }); }
   };
 
-  const breadcrumbPath = getBreadcrumbPath();
-
-  // Get folders at current level
-  const currentLevelFolders = folders.filter((folder) => 
-    folder.parentId === currentFolderId
-  );
-
-  // Filter by search
-  const filteredFolders = currentLevelFolders.filter((folder) =>
-    folder.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  // Check if folder has children
-  const hasChildren = (folderId: string) => 
-    folders.some((f) => f.parentId === folderId);
-
-  // Sort favorites first, then by last modified
-  const sortedFolders = [...filteredFolders].sort((a, b) => {
-    if (a.isFavorite && !b.isFavorite) return -1;
-    if (!a.isFavorite && b.isFavorite) return 1;
-    return b.lastModified.getTime() - a.lastModified.getTime();
+  const folders = useDocumentFolders();
+  const stats = useFolderStats();
+  const files = useDocumentFiles();
+  const linkOptions = useLinkOptions();
+  const envelopes = useCompletedEnvelopes(orgId);
+  const pofCount = useQuery({
+    queryKey: ["documents", orgId, "pof-count"], enabled: !!orgId,
+    queryFn: async () => {
+      const { count, error } = await supabase.from("proof_of_funds").select("id", { count: "exact", head: true }).eq("organization_id", orgId!);
+      if (error) throw error;
+      return count ?? 0;
+    },
   });
+  const m = useDocumentMutations();
+  const allFolders = React.useMemo(() => folders.data ?? [], [folders.data]);
+  const fa = useFileActions(allFolders);
 
-  const handleAddFolder = () => {
-    if (!newFolderName.trim()) {
-      toast.error("Please enter a folder name");
+  const [creating, setCreating] = React.useState(false);
+  const [renaming, setRenaming] = React.useState<FolderRow | null>(null);
+  const [moving, setMoving] = React.useState<FolderRow | null>(null);
+  const [deleting, setDeleting] = React.useState<FolderRow | null>(null);
+
+  const byId = React.useMemo(() => new Map(allFolders.map((f) => [f.id, f])), [allFolders]);
+  const currentFolder = current ? byId.get(current) : undefined;
+  const isDbFolder = !!currentFolder;
+  const path = isDbFolder ? folderPath(allFolders, current) : [];
+  const inPropertyTree = path[0]?.property_id && path[0].parent_id === null;
+
+  const childCount = (id: string) => allFolders.some((f) => f.parent_id === id);
+  const toTile = (f: FolderRow): FolderTile => {
+    const st = stats.data?.get(f.id);
+    return {
+      id: f.id, name: f.name, icon: iconForFolder(f.name, !!f.property_id && !f.parent_id), color: f.color as FolderColor, isFavorite: f.is_favorite,
+      fileCount: st?.file_count ?? 0, lastModified: st?.last_modified ?? f.updated_at, hasChildren: childCount(f.id),
+    };
+  };
+  const sortTiles = (t: FolderTile[]) => [...t].sort((a, b) => Number(b.isFavorite) - Number(a.isFavorite) || a.name.localeCompare(b.name));
+
+  const propertyRoots = allFolders.filter((f) => f.parent_id === null && f.property_id);
+  const tiles: FolderTile[] = React.useMemo(() => {
+    if (current === VIRTUAL.properties) {
+      return sortTiles((linkOptions.data?.properties ?? []).map((p) => {
+        const f = propertyRoots.find((r) => r.property_id === p.id);
+        return f ? toTile(f) : { id: `property:${p.id}`, name: `${p.address} Transaction`, icon: MapPin, color: "green" as FolderColor, isFavorite: false, fileCount: 0, lastModified: null, hasChildren: true, virtual: true };
+      }));
+    }
+    if (current && !isDbFolder) return [];
+    const children = allFolders.filter((f) => f.parent_id === (current ?? null) && (current ? true : !f.property_id));
+    const list = children.map(toTile);
+    if (!current) {
+      const propFiles = propertyRoots.reduce((n, f) => n + (stats.data?.get(f.id)?.file_count ?? 0), 0);
+      const propLast = propertyRoots.map((f) => stats.data?.get(f.id)?.last_modified).filter(Boolean).sort().pop() ?? null;
+      list.push(
+        { id: VIRTUAL.properties, name: "Properties", icon: Home, color: "blue", isFavorite: false, fileCount: propFiles, lastModified: propLast, hasChildren: true, virtual: true },
+        { id: VIRTUAL.pof, name: "Proof Of Funds", icon: DollarSign, color: "blue", isFavorite: false, fileCount: pofCount.data ?? 0, lastModified: null, hasChildren: false, virtual: true },
+        { id: VIRTUAL.signed, name: "Signed Contracts", icon: FileSignature, color: "blue", isFavorite: false, fileCount: envelopes.data?.length ?? 0, lastModified: envelopes.data?.[0]?.completed_at ?? null, hasChildren: false, virtual: true },
+      );
+    }
+    return sortTiles(list);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, allFolders, stats.data, linkOptions.data, pofCount.data, envelopes.data, isDbFolder]);
+
+  const filters = { query, propertyId: filterProperty, dealSourceId: filterContact, kind: filterKind };
+  const searching = hasActiveFilters(filters);
+  const visibleFiles = (files.data ?? []).filter((d) => (searching ? matchesDocumentFilters(d, filters) : d.folder_id === (isDbFolder ? current : null)));
+  const visibleTiles = searching ? (query ? sortTiles(allFolders.filter((f) => f.name.toLowerCase().includes(query.toLowerCase())).map(toTile)) : []) : tiles;
+
+  const onOpenTile = async (t: FolderTile) => {
+    if (t.id.startsWith("property:")) {
+      try { openFolder(await m.ensurePropertyFolder.mutateAsync(t.id.slice(9))); }
+      catch (e) { toast.error("Couldn't Open Property Folder", { description: friendlyDocumentError(e) }); }
       return;
     }
-
-    const folder: DocumentFolder = {
-      id: Date.now().toString(),
-      name: newFolderName,
-      icon: FolderOpen,
-      fileCount: 0,
-      lastModified: new Date(),
-      color: "blue",
-      isFavorite: false,
-      parentId: currentFolderId,
-    };
-
-    setFolders([...folders, folder]);
-    setNewFolderName("");
-    setIsAddDialogOpen(false);
-    toast.success("Folder created");
+    if (searching) setParam({ q: null, property: null, contact: null, type: null, folder: t.id });
+    else openFolder(t.id);
+  };
+  const folderAction = (fn: () => Promise<unknown>, ok: string) => fn().then(() => toast.success(ok), (e) => toast.error(friendlyDocumentError(e)));
+  const folderActions = {
+    onOpen: onOpenTile,
+    onRename: (id: string) => setRenaming(byId.get(id) ?? null),
+    onMove: (id: string) => setMoving(byId.get(id) ?? null),
+    onDelete: (id: string) => setDeleting(byId.get(id) ?? null),
+    onChangeColor: (id: string, color: FolderColor) => folderAction(() => m.updateFolder.mutateAsync({ id, patch: { color } }), "Folder Color Updated"),
+    onToggleFavorite: (id: string) => {
+      const f = byId.get(id);
+      if (f) folderAction(() => m.updateFolder.mutateAsync({ id, patch: { is_favorite: !f.is_favorite } }), f.is_favorite ? "Removed From Favorites" : "Added To Favorites");
+    },
   };
 
-  const handleDelete = (id: string) => {
-    const folder = folders.find((f) => f.id === id);
-    // Delete folder and all its children recursively
-    const idsToDelete = new Set<string>();
-    const collectIds = (folderId: string) => {
-      idsToDelete.add(folderId);
-      folders.filter((f) => f.parentId === folderId).forEach((f) => collectIds(f.id));
-    };
-    collectIds(id);
-    
-    setFolders(folders.filter((f) => !idsToDelete.has(f.id)));
-    toast.success(`"${folder?.name}" and its contents deleted`);
+  const goBack = () => {
+    if (!current) return;
+    if (current === VIRTUAL.properties || current === VIRTUAL.pof || current === VIRTUAL.signed || !currentFolder) return openFolder(null);
+    if (currentFolder.parent_id) return openFolder(currentFolder.parent_id);
+    openFolder(currentFolder.property_id ? VIRTUAL.properties : null);
   };
 
-  const handleRename = (id: string) => {
-    const folder = folders.find((f) => f.id === id);
-    if (folder) {
-      setSelectedFolderId(id);
-      setNewFolderName(folder.name);
-      setIsRenameDialogOpen(true);
-    }
-  };
+  const crumbs: { id: string; name: string }[] = [
+    ...(inPropertyTree || current === VIRTUAL.properties ? [{ id: VIRTUAL.properties, name: "Properties" }] : []),
+    ...(current === VIRTUAL.signed ? [{ id: VIRTUAL.signed, name: "Signed Contracts" }] : []),
+    ...path.map((f) => ({ id: f.id, name: f.name })),
+  ];
+  const deletingStat = deleting ? stats.data?.get(deleting.id) : undefined;
+  const deletingNonEmpty = !!deleting && ((deletingStat?.direct_count ?? 0) > 0 || childCount(deleting.id));
+  const loadError = folders.error || stats.error || files.error;
+  const loading = !orgId || folders.isLoading || stats.isLoading || files.isLoading;
+  const canCreateHere = !current || isDbFolder;
+  const canUploadHere = !searching && (!current || isDbFolder);
 
-  const handleRenameSubmit = () => {
-    if (!newFolderName.trim()) {
-      toast.error("Please enter a folder name");
-      return;
-    }
-
-    setFolders(
-      folders.map((f) =>
-        f.id === selectedFolderId
-          ? { ...f, name: newFolderName, lastModified: new Date() }
-          : f
-      )
+  if (current === VIRTUAL.pof) {
+    return (
+      <PageLayout>
+        <div className="flex items-center gap-3 mb-4">
+          <Button variant="ghost" size="icon" onClick={goBack} className="h-9 w-9" aria-label="Back"><ArrowLeft className="h-5 w-5" /></Button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => openFolder(null)} className="text-2xl font-bold text-muted-foreground hover:text-foreground transition-colors">Documents</button>
+            <ChevronRight className="h-5 w-5 text-muted-foreground" />
+            <span className="text-lg font-semibold text-foreground">Proof Of Funds</span>
+          </div>
+        </div>
+        <POFManager onBack={goBack} />
+      </PageLayout>
     );
-    setIsRenameDialogOpen(false);
-    setSelectedFolderId(null);
-    setNewFolderName("");
-    toast.success("Folder renamed");
-  };
-
-  const handleChangeColor = (id: string, color: FolderColor) => {
-    setFolders(
-      folders.map((f) =>
-        f.id === id ? { ...f, color, lastModified: new Date() } : f
-      )
-    );
-    toast.success(`Folder color changed to ${folderColors[color].name}`);
-  };
-
-  const handleDuplicate = (id: string) => {
-    const folder = folders.find((f) => f.id === id);
-    if (folder) {
-      const duplicatedFolder: DocumentFolder = {
-        ...folder,
-        id: Date.now().toString(),
-        name: `${folder.name} (Copy)`,
-        lastModified: new Date(),
-        isFavorite: false,
-      };
-      setFolders([...folders, duplicatedFolder]);
-      toast.success(`"${folder.name}" duplicated`);
-    }
-  };
-
-  const handleToggleFavorite = (id: string) => {
-    const folder = folders.find((f) => f.id === id);
-    setFolders(
-      folders.map((f) =>
-        f.id === id ? { ...f, isFavorite: !f.isFavorite, lastModified: new Date() } : f
-      )
-    );
-    toast.success(
-      folder?.isFavorite
-        ? `"${folder.name}" removed from favorites`
-        : `"${folder?.name}" added to favorites`
-    );
-  };
-
-  const handleDownload = (id: string) => {
-    const folder = folders.find((f) => f.id === id);
-    toast.success(`Downloading "${folder?.name}"...`);
-    setTimeout(() => {
-      toast.success(`"${folder?.name}" downloaded`);
-    }, 1500);
-  };
-
-  const handleOpen = (id: string) => {
-    const folder = folders.find((f) => f.id === id);
-    // Always navigate into folder, even if no children (for special folders like POF)
-    if (id === "pof" || hasChildren(id)) {
-      setCurrentFolderId(id);
-      setSearchQuery("");
-    } else {
-      toast.info(`Opening "${folder?.name}"...`);
-    }
-  };
-
-  const handleNavigateBack = () => {
-    if (currentFolder?.parentId !== undefined) {
-      setCurrentFolderId(currentFolder.parentId);
-      setSearchQuery("");
-    }
-  };
-
-  // Check if we're in the POF folder - render special POF manager
-  const isInPOFFolder = currentFolderId === "pof";
+  }
 
   return (
     <PageLayout>
-      {/* POF Manager - Special view for Proof of Funds folder */}
-      {isInPOFFolder ? (
-        <div>
-          <div className="flex items-center gap-3 mb-4">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleNavigateBack}
-              className="h-9 w-9"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setCurrentFolderId(null)}
-                className="text-2xl font-bold text-muted-foreground hover:text-foreground transition-colors"
-              >
-                Documents
-              </button>
-              <ChevronRight className="h-5 w-5 text-muted-foreground" />
-              <span className="text-lg font-semibold text-foreground">
-                Proof Of Funds
-              </span>
-            </div>
-          </div>
-          <POFManager onBack={handleNavigateBack} />
-        </div>
-      ) : (
-        <>
-          {!currentFolderId && <PendingCustomizationBanner />}
-          {/* Header with Breadcrumb */}
-          <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-3">
-                {currentFolderId && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleNavigateBack}
-                    className="h-9 w-9"
-                  >
-                    <ArrowLeft className="h-5 w-5" />
-                  </Button>
-                )}
-                
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setCurrentFolderId(null)}
-                    className={cn(
-                      "text-2xl font-bold transition-colors",
-                      currentFolderId 
-                        ? "text-muted-foreground hover:text-foreground" 
-                        : "text-foreground"
-                    )}
-                  >
-                    Documents
-                  </button>
-                  
-                  {breadcrumbPath.map((folder) => (
-                    <React.Fragment key={folder.id}>
-                      <ChevronRight className="h-5 w-5 text-muted-foreground" />
-                      <button
-                        onClick={() => setCurrentFolderId(folder.id)}
-                        className={cn(
-                          "text-lg font-semibold transition-colors",
-                          folder.id === currentFolderId
-                            ? "text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {folder.name}
-                      </button>
-                    </React.Fragment>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                {/* Search */}
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search Folders"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-10 w-64 bg-background"
-                  />
-                </div>
-
-                {/* View Toggles */}
-                <div className="flex items-center bg-muted rounded-lg p-1">
-                  <button
-                    onClick={() => setViewMode("grid")}
-                    className={cn(
-                      "p-2 rounded-md transition-colors",
-                      viewMode === "grid"
-                        ? "bg-background shadow-sm text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    <LayoutGrid className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => setViewMode("list")}
-                    className={cn(
-                      "p-2 rounded-md transition-colors",
-                      viewMode === "list"
-                        ? "bg-background shadow-sm text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    <List className="h-4 w-4" />
-                  </button>
-                </div>
-
-                {/* Filter */}
-                <button className="p-2 rounded-lg border border-border hover:bg-muted transition-colors">
-                  <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
-                </button>
-
-                {/* New Folder Button */}
-                <Button onClick={() => setIsAddDialogOpen(true)} className="gap-2">
-                  <Plus className="h-4 w-4" />
-                  New Folder
-                </Button>
-              </div>
-            </div>
-
-        {/* Folders Grid */}
-        {viewMode === "grid" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pt-4">
-            {sortedFolders.map((folder) => (
-              <FolderCard
-                key={folder.id}
-                folder={folder}
-                hasChildren={hasChildren(folder.id)}
-                onDelete={handleDelete}
-                onRename={handleRename}
-                onChangeColor={handleChangeColor}
-                onDuplicate={handleDuplicate}
-                onToggleFavorite={handleToggleFavorite}
-                onDownload={handleDownload}
-                onOpen={handleOpen}
-              />
+      {!current && <PendingCustomizationBanner onOpenTemplates={openTemplates} />}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex items-center gap-3 min-w-0">
+          {current && <Button variant="ghost" size="icon" onClick={goBack} className="h-9 w-9" aria-label="Back"><ArrowLeft className="h-5 w-5" /></Button>}
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 min-w-0">
+            <button onClick={() => openFolder(null)} className={cn("text-2xl font-bold transition-colors", current ? "text-muted-foreground hover:text-foreground" : "text-foreground")}>Documents</button>
+            {crumbs.map((c, i) => (
+              <React.Fragment key={c.id}>
+                <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                <button onClick={() => openFolder(c.id)} aria-current={i === crumbs.length - 1 ? "page" : undefined}
+                  className={cn("text-lg font-semibold transition-colors truncate max-w-[16rem]", i === crumbs.length - 1 ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>{c.name}</button>
+              </React.Fragment>
             ))}
-
-            {sortedFolders.length === 0 && (
-              <div className="col-span-full flex flex-col items-center justify-center py-16 text-center">
-                <FolderOpen className="h-12 w-12 text-muted-foreground/50 mb-4" />
-                <h3 className="font-medium text-foreground mb-1">
-                  {searchQuery ? "No Folders Found" : "This Folder Is Empty"}
-                </h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  {searchQuery
-                    ? "Try adjusting your search terms"
-                    : "Create a new folder to get started"}
-                </p>
-                {!searchQuery && (
-                  <Button
-                    onClick={() => setIsAddDialogOpen(true)}
-                    className="gap-2"
-                  >
-                    <Plus className="h-4 w-4" />
-                    New Folder
-                  </Button>
-                )}
-              </div>
-            )}
+          </nav>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input placeholder="Search Files, Tags & Folders" aria-label="Search Documents" value={query} onChange={(e) => setParam({ q: e.target.value || null })} className="pl-10 w-64 bg-background" />
           </div>
-        ) : (
-          <div className="space-y-2 pt-4">
-            {sortedFolders.map((folder) => {
-              const Icon = folder.icon;
-              const colors = folderColors[folder.color];
-              const hasSubs = hasChildren(folder.id);
-              
-              return (
-                <div
-                  key={folder.id}
-                  onClick={() => handleOpen(folder.id)}
-                  className="flex items-center justify-between p-4 rounded-xl bg-card border border-border hover:shadow-md transition-all cursor-pointer"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className={cn("p-2 rounded-lg", colors.iconBg)}>
-                      <Icon className={cn("h-5 w-5", colors.text)} />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-medium text-foreground">{folder.name}</h3>
-                        {folder.isFavorite && (
-                          <Star className="h-4 w-4 text-warning fill-warning" />
-                        )}
-                        {hasSubs && (
-                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                        )}
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        {folder.fileCount} Files
-                        {hasSubs && " • Has Sub-Folders"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <span className="text-sm text-muted-foreground">
-                      {format(folder.lastModified, "MMM dd, yyyy 'at' h:mm a")}
-                    </span>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                        <button className="p-1.5 rounded-lg hover:bg-muted transition-colors">
-                          <Menu className="h-4 w-4 text-muted-foreground" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-48 bg-background border border-border shadow-lg z-50">
-                        <DropdownMenuItem
-                          className="gap-2"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpen(folder.id);
-                          }}
-                        >
-                          <Eye className="h-4 w-4" />
-                          Open
-                        </DropdownMenuItem>
-                        <DropdownMenuSub>
-                          <DropdownMenuSubTrigger className="gap-2">
-                            <Palette className="h-4 w-4" />
-                            Change Color
-                          </DropdownMenuSubTrigger>
-                          <DropdownMenuSubContent className="bg-background border border-border shadow-lg">
-                            {colorOptions.map((color) => (
-                              <DropdownMenuItem
-                                key={color}
-                                className="gap-2"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleChangeColor(folder.id, color);
-                                }}
-                              >
-                                <div
-                                  className={cn(
-                                    "h-4 w-4 rounded-full",
-                                    color === "blue" && "bg-blue-400",
-                                    color === "purple" && "bg-purple-400",
-                                    color === "green" && "bg-emerald-400",
-                                    color === "orange" && "bg-orange-400",
-                                    color === "rose" && "bg-rose-400"
-                                  )}
-                                />
-                                {folderColors[color].name}
-                                {folder.color === color && (
-                                  <Check className="h-4 w-4 ml-auto" />
-                                )}
-                              </DropdownMenuItem>
-                            ))}
-                          </DropdownMenuSubContent>
-                        </DropdownMenuSub>
-                        <DropdownMenuItem
-                          className="gap-2"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRename(folder.id);
-                          }}
-                        >
-                          <Edit className="h-4 w-4" />
-                          Rename
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          className="gap-2"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDuplicate(folder.id);
-                          }}
-                        >
-                          <Copy className="h-4 w-4" />
-                          Duplicate
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          className="gap-2"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleFavorite(folder.id);
-                          }}
-                        >
-                          <Star className={cn("h-4 w-4", folder.isFavorite && "fill-current")} />
-                          {folder.isFavorite ? "Remove From Favorites" : "Add To Favorites"}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          className="gap-2"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownload(folder.id);
-                          }}
-                        >
-                          <Download className="h-4 w-4" />
-                          Download
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          className="gap-2 text-destructive focus:text-destructive"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDelete(folder.id);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                          Delete
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
-              );
-            })}
-
-            {sortedFolders.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <FolderOpen className="h-12 w-12 text-muted-foreground/50 mb-4" />
-                <h3 className="font-medium text-foreground mb-1">
-                  {searchQuery ? "No Folders Found" : "This Folder Is Empty"}
-                </h3>
-                <p className="text-sm text-muted-foreground mb-4">
-                  {searchQuery
-                    ? "Try adjusting your search terms"
-                    : "Create a new folder to get started"}
-                </p>
-                {!searchQuery && (
-                  <Button
-                    onClick={() => setIsAddDialogOpen(true)}
-                    className="gap-2"
-                  >
-                    <Plus className="h-4 w-4" />
-                    New Folder
-                  </Button>
-                )}
-              </div>
-            )}
+          <Button variant={showFilters ? "secondary" : "outline"} size="icon" aria-label="Filters" aria-pressed={showFilters} onClick={() => setShowFilters((s) => !s)}><SlidersHorizontal className="h-4 w-4" /></Button>
+          <div className="flex items-center bg-muted rounded-lg p-1">
+            {(["grid", "list"] as const).map((v) => (
+              <button key={v} aria-label={v === "grid" ? "Grid View" : "List View"} aria-pressed={viewMode === v} onClick={() => setParam({ view: v === "grid" ? null : v })}
+                className={cn("p-2 rounded-md transition-colors", viewMode === v ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                {v === "grid" ? <LayoutGrid className="h-4 w-4" /> : <List className="h-4 w-4" />}
+              </button>
+            ))}
           </div>
-        )}
+          {canCreateHere && <Button className="gap-2" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New Folder</Button>}
+        </div>
+      </div>
 
-        {/* Add Folder Dialog */}
-        <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-          <DialogContent className="sm:max-w-[400px]">
-            <DialogHeader>
-              <DialogTitle>Create New Folder</DialogTitle>
-              <DialogDescription>
-                {currentFolder 
-                  ? `Add a new folder inside "${currentFolder.name}"`
-                  : "Add a new folder to organize your documents."}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="name">Folder Name</Label>
-                <Input
-                  id="name"
-                  placeholder="e.g., Contracts"
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleAddFolder();
-                  }}
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleAddFolder}>Create Folder</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* Rename Folder Dialog */}
-        <Dialog open={isRenameDialogOpen} onOpenChange={setIsRenameDialogOpen}>
-          <DialogContent className="sm:max-w-[400px]">
-            <DialogHeader>
-              <DialogTitle>Rename Folder</DialogTitle>
-              <DialogDescription>
-                Enter a new name for this folder.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="rename">Folder Name</Label>
-                <Input
-                  id="rename"
-                  placeholder="e.g., Contracts"
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleRenameSubmit();
-                  }}
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsRenameDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleRenameSubmit}>Rename</Button>
-            </DialogFooter>
-          </DialogContent>
-      </Dialog>
-        </>
+      {showFilters && (
+        <div className="flex flex-wrap items-center gap-3 mb-4 rounded-xl border border-border bg-muted/20 p-3">
+          <FilterSelect label="Property" value={filterProperty} onChange={(v) => setParam({ property: v })} options={(linkOptions.data?.properties ?? []).map((p) => ({ id: p.id, label: p.address }))} />
+          <FilterSelect label="Contact" value={filterContact} onChange={(v) => setParam({ contact: v })} options={(linkOptions.data?.contacts ?? []).map((c) => ({ id: c.id, label: c.name }))} />
+          <FilterSelect label="Type" value={filterKind} onChange={(v) => setParam({ type: v })} options={[{ id: "pdf", label: "PDF" }, { id: "image", label: "Images" }, { id: "office", label: "Office Docs" }, { id: "text", label: "Text & CSV" }]} />
+          {searching && <Button variant="ghost" size="sm" onClick={() => setParam({ q: null, property: null, contact: null, type: null })}>Clear</Button>}
+        </div>
       )}
+
+      {current === VIRTUAL.signed && orgId ? (
+        <SignedContractsView organizationId={orgId} query={query} />
+      ) : loadError ? (
+        <div className="flex flex-col items-center py-16 text-center gap-3" role="alert">
+          <AlertTriangle className="h-10 w-10 text-warning" />
+          <p className="font-medium">Couldn't Load Documents</p>
+          <p className="text-sm text-muted-foreground">{friendlyDocumentError(loadError)}</p>
+          <Button variant="outline" onClick={() => { void folders.refetch(); void stats.refetch(); void files.refetch(); }}>Try Again</Button>
+        </div>
+      ) : loading ? (
+        <div className="flex justify-center py-20"><Loader2 className="h-7 w-7 animate-spin text-muted-foreground" aria-label="Loading Documents" /></div>
+      ) : current && current !== VIRTUAL.properties && !isDbFolder ? (
+        <div className="text-center py-16 space-y-3"><p className="font-medium">Folder Not Found</p><Button variant="outline" onClick={() => openFolder(null)}>Back To Documents</Button></div>
+      ) : (
+        <div className="space-y-6">
+          {searching && <p className="text-sm text-muted-foreground tabular-nums">{visibleFiles.length} Matching {visibleFiles.length === 1 ? "File" : "Files"} Across All Folders</p>}
+          {visibleTiles.length > 0 && (viewMode === "grid" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-2">
+              {visibleTiles.map((t) => <FolderCard key={t.id} folder={t} actions={folderActions} />)}
+            </div>
+          ) : (
+            <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+              {visibleTiles.map((t) => (
+                <li key={t.id}><button className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40" onClick={() => onOpenTile(t)}>
+                  <t.icon className="h-5 w-5 text-primary" /><span className="flex-1 text-sm font-medium truncate">{t.name}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">{t.fileCount ?? 0} Files</span>
+                </button></li>
+              ))}
+            </ul>
+          ))}
+          {current === VIRTUAL.properties && visibleTiles.length === 0 && (
+            <EmptyState title="No Properties Yet" body="Add A Property And Its Transaction Folder Appears Here Automatically." />
+          )}
+          {canUploadHere && orgId && (
+            <UploadZone organizationId={orgId} folderId={isDbFolder ? current : null} propertyId={currentFolder?.property_id ?? null} onUploaded={() => void m.invalidate()} compact={visibleFiles.length > 0} />
+          )}
+          {visibleFiles.length > 0 ? (
+            <DocumentList docs={visibleFiles} actions={fa.actions} propertyLabel={fa.propertyLabel} contactLabel={fa.contactLabel}
+              folderLabel={searching ? (id) => folderPathLabel(allFolders, id) : undefined} />
+          ) : searching ? (
+            visibleTiles.length === 0 && <EmptyState title="No Matches" body="Try A Different File Name, Tag, Or Filter." />
+          ) : isDbFolder && visibleTiles.length === 0 && (
+            <EmptyState title="This Folder Is Empty" body="Upload Files Above Or Create A Sub-Folder." />
+          )}
+        </div>
+      )}
+
+      {fa.dialogs}
+      <TextPromptDialog open={creating} title="Create New Folder" description={currentFolder ? `Add A Folder Inside “${currentFolder.name}”` : "Add A Folder To Organize Your Documents."}
+        label="Folder Name" submitLabel="Create Folder" onClose={() => setCreating(false)}
+        onSubmit={async (name) => { await m.createFolder.mutateAsync({ name: normalizeFolderName(name), parentId: isDbFolder ? current : null, propertyId: currentFolder?.property_id ?? null }); toast.success("Folder Created"); }} />
+      <TextPromptDialog open={!!renaming} title="Rename Folder" label="Folder Name" initial={renaming?.name ?? ""} submitLabel="Save" onClose={() => setRenaming(null)}
+        onSubmit={async (name) => { await m.updateFolder.mutateAsync({ id: renaming!.id, patch: { name: normalizeFolderName(name) } }); toast.success("Folder Renamed"); }} />
+      <PickerDialog open={!!moving} title="Move Folder" description={moving?.name} submitLabel="Move" onClose={() => setMoving(null)}
+        fields={[{ key: "parent", label: "Destination", noneLabel: "Documents (Top Level)", initial: moving?.parent_id ?? null,
+          options: moving ? allFolders.filter((f) => !descendantIds(allFolders, moving.id).has(f.id)).map((f) => ({ id: f.id, label: folderPathLabel(allFolders, f.id) })).sort((a, b) => a.label.localeCompare(b.label)) : [] }]}
+        onSubmit={async (v) => { await m.updateFolder.mutateAsync({ id: moving!.id, patch: { parent_id: v.parent } }); toast.success("Folder Moved"); }} />
+      <ConfirmDialog open={!!deleting} destructive title={deletingNonEmpty ? "Folder Isn't Empty" : "Delete Folder?"}
+        confirmLabel={deletingNonEmpty ? "Move Contents & Delete" : "Delete Folder"} onClose={() => setDeleting(null)}
+        description={deletingNonEmpty
+          ? <>“{deleting?.name}” Has {deletingStat?.direct_count ?? 0} Files{deleting && childCount(deleting.id) ? " And Sub-Folders" : ""}. They Will Be Moved To “{folderPathLabel(allFolders, deleting?.parent_id ?? null)}” Before The Folder Is Deleted. No Files Are Removed.</>
+          : <>“{deleting?.name}” Is Empty And Will Be Deleted.</>}
+        onConfirm={async () => {
+          const target = deleting!;
+          await m.deleteFolder.mutateAsync({ id: target.id, moveContents: deletingNonEmpty });
+          if (current === target.id) openFolder(target.parent_id);
+          toast.success("Folder Deleted");
+        }} />
     </PageLayout>
+  );
+}
+
+function EmptyState({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-12 text-center">
+      <FolderOpen className="h-12 w-12 text-muted-foreground/50 mb-4" />
+      <h3 className="font-medium text-foreground mb-1">{title}</h3>
+      <p className="text-sm text-muted-foreground">{body}</p>
+    </div>
+  );
+}
+
+function FilterSelect({ label, value, onChange, options }: { label: string; value: string | null; onChange: (v: string | null) => void; options: { id: string; label: string }[] }) {
+  return (
+    <Select value={value ?? ALL} onValueChange={(v) => onChange(v === ALL ? null : v)}>
+      <SelectTrigger className="w-48 bg-background" aria-label={`Filter By ${label}`}><SelectValue /></SelectTrigger>
+      <SelectContent className="max-h-72">
+        <SelectItem value={ALL}>All {label === "Property" ? "Properties" : label === "Contact" ? "Contacts" : "Types"}</SelectItem>
+        {options.map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}
+      </SelectContent>
+    </Select>
   );
 }

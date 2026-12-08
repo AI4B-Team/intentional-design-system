@@ -50,7 +50,13 @@ import {
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import { useMockDeals } from "@/hooks/useMockDeals";
+import { useMarketplaceDeal, type MarketplaceDeal } from "@/hooks/useMarketplaceDeals";
+import { usePOFDocuments } from "@/hooks/usePOFDocuments";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { useAuth } from "@/contexts/AuthContext";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { sendComms } from "@/lib/comms-send";
 import { ContactPanel } from "@/components/marketplace-deals/ContactPanel";
 import { BuyersPanel } from "@/components/marketplace-deals/BuyersPanel";
 import { OfferInsightCard } from "@/components/ai/OfferInsightCard";
@@ -71,8 +77,6 @@ import { PreviewStep } from "@/components/offer-wizard/PreviewStep";
 import { ReviewSendStep } from "@/components/offer-wizard/ReviewSendStep";
 import {
   OFFER_TEMPLATES,
-  MOCK_POF_DOCUMENTS,
-  MOCK_DEALS_OPTIONS,
   WIZARD_STEPS,
   formatCurrency,
   type ScheduleType,
@@ -82,10 +86,38 @@ import {
 
 export default function OfferCampaignWizard() {
   const { id } = useParams<{ id: string }>();
+  const { data: deal, isLoading: dealLoading } = useMarketplaceDeal(id);
+  if (!deal) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center min-h-[50vh]">
+          <p className="text-muted-foreground">{dealLoading ? "Loading…" : "Property not found"}</p>
+        </div>
+      </AppLayout>
+    );
+  }
+  return <OfferCampaignWizardInner deal={deal} />;
+}
+
+function OfferCampaignWizardInner({ deal }: { deal: MarketplaceDeal }) {
+  const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  
-  const { deals } = useMockDeals(MOCK_DEALS_OPTIONS);
-  const deal = deals.find((d) => d.id === id);
+  const { organization } = useOrganization();
+  const { user } = useAuth();
+  const { data: pofRows = [] } = usePOFDocuments();
+  const pofDocuments = pofRows.map((p) => ({
+    id: p.id, fileName: p.file_name, amount: Number(p.amount), lenderName: p.lender_name || "", expirationDate: p.expiration_date, isActive: p.is_active,
+  }));
+  // Real seller contact from the linked property record
+  const { data: owner } = useQuery({
+    queryKey: ["offer-wizard-owner", deal.propertyId],
+    enabled: !!deal.propertyId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("properties").select("owner_name, owner_email, owner_phone").eq("id", deal!.propertyId!).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
 
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -111,8 +143,11 @@ export default function OfferCampaignWizard() {
   // Step 3: Offer Settings (Pricing)
   const [offerPercentage, setOfferPercentage] = useState(65);
   const [customOfferAmount, setCustomOfferAmount] = useState<number | null>(null);
-  const [estRepairsInput, setEstRepairsInput] = useState(20000);
-  const [holdingCostsInput, setHoldingCostsInput] = useState(8000);
+  const [estRepairsInput, setEstRepairsInput] = useState(0);
+  const [holdingCostsInput, setHoldingCostsInput] = useState(0);
+  useEffect(() => {
+    if (deal.repairEstimate != null) setEstRepairsInput(deal.repairEstimate);
+  }, [deal.repairEstimate]);
   
   // Step 4: Delivery Configuration
   const [emailEnabled, setEmailEnabled] = useState(true);
@@ -144,46 +179,29 @@ export default function OfferCampaignWizard() {
     }
   }, []);
 
-  // Mock contact for demo - set as listing agent
-  const mockContact = {
-    name: "Sarah Mitchell",
-    type: "agent" as const,
-    phone: "(512) 555-0147",
-    email: "sarah.mitchell@premierrealty.com",
-    brokerage: "Premier Realty Group",
-  };
+  const ownerContact = owner && (owner.owner_email || owner.owner_phone)
+    ? { name: owner.owner_name || "Property Owner", type: "seller" as const, phone: owner.owner_phone || "", email: owner.owner_email || "" }
+    : null;
 
-  // Set listing agent from mock contact
   useEffect(() => {
-    if (!dealSetupData.listingAgent) {
-      setDealSetupData(prev => ({
-        ...prev,
-        listingAgent: {
-          name: mockContact.name,
-          email: mockContact.email,
-          phone: mockContact.phone,
-          brokerage: mockContact.brokerage,
-          type: "listing",
-        },
-      }));
+    if (ownerContact && !dealSetupData.listingAgent) {
+      setDealSetupData((prev) => ({ ...prev, listingAgent: { name: ownerContact.name, email: ownerContact.email, phone: ownerContact.phone, type: "listing" } }));
     }
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [owner]);
 
-  // Mock images
-  const propertyImages = [
-    `https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&h=600&fit=crop`,
-    `https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&h=600&fit=crop`,
-    `https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=800&h=600&fit=crop`,
-    `https://images.unsplash.com/photo-1560184897-ae75f418493e?w=800&h=600&fit=crop`,
-  ];
+  const propertyImages = (deal.images?.length ? deal.images : [deal.imageUrl]).filter(Boolean);
+
 
   // Determine if on-market (MLS) - for demo, check property type or default
-  const isOnMarket = (deal as any)?.leadType === "on_market" || (deal as any)?.leadType === "mls" || false;
+  const isOnMarket = (deal as any).leadType === "on_market" || (deal as any).leadType === "mls" || false;
 
   // Calculations
-  const arv = deal?.arv ?? 0;
-  const offerAmount = customOfferAmount !== null ? customOfferAmount : Math.round(arv * (offerPercentage / 100));
-  const effectivePercentage = customOfferAmount !== null ? Math.round((customOfferAmount / arv) * 100) : offerPercentage;
+  const arvKnown = deal.arv != null && deal.arv > 0;
+  const arv = deal.arv ?? 0;
+  const offerAmount = customOfferAmount !== null ? customOfferAmount : arvKnown ? Math.round(arv * (offerPercentage / 100)) : 0;
+  const effectivePercentage = customOfferAmount !== null && arvKnown ? Math.round((customOfferAmount / arv) * 100) : offerPercentage;
+  const daysListed = Math.max(0, Math.floor((Date.now() - new Date(deal.createdAt).getTime()) / 86400000));
   
   // Flipper profit calculation
   const closingCosts = Math.round(arv * 0.06);
@@ -196,13 +214,13 @@ export default function OfferCampaignWizard() {
 
   // AI Insight context
   const insightContext = {
-    propertyAddress: deal?.address ?? "",
-    propertyCity: (deal as any)?.city || "Tampa",
-    propertyState: (deal as any)?.state || "FL",
-    propertyZip: (deal as any)?.zip || "33527",
-    propertyType: (deal as any)?.propertyType || "Single Family",
+    propertyAddress: deal.address,
+    propertyCity: deal.city,
+    propertyState: deal.state,
+    propertyZip: deal.zip,
+    propertyType: deal.propertyType,
     arv,
-    askingPrice: deal?.price ?? 0,
+    askingPrice: deal.price,
     offerAmount,
     offerPercentage,
     flipperProfit,
@@ -217,23 +235,11 @@ export default function OfferCampaignWizard() {
   };
 
   // AI Insights for each step
-  const packageInsight = useOfferInsight("package", insightContext, !!deal && currentStep === 2);
-  const pricingInsight = useOfferInsight("pricing", insightContext, !!deal && currentStep === 3);
-  const deliveryInsight = useOfferInsight("delivery", insightContext, !!deal && currentStep === 4);
-  const previewInsight = useOfferInsight("preview", insightContext, !!deal && currentStep === 5);
-  const reviewInsight = useOfferInsight("review", insightContext, !!deal && currentStep === 6);
-
-  // Early return only after every hook has run, so hook order never changes.
-  if (!deal) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center min-h-[50vh]">
-          <p className="text-muted-foreground">Property not found</p>
-        </div>
-      </AppLayout>
-    );
-  }
-
+  const packageInsight = useOfferInsight("package", insightContext, currentStep === 2);
+  const pricingInsight = useOfferInsight("pricing", insightContext, currentStep === 3);
+  const deliveryInsight = useOfferInsight("delivery", insightContext, currentStep === 4);
+  const previewInsight = useOfferInsight("preview", insightContext, currentStep === 5);
+  const reviewInsight = useOfferInsight("review", insightContext, currentStep === 6);
 
   const steps = WIZARD_STEPS;
 
@@ -246,7 +252,7 @@ export default function OfferCampaignWizard() {
       case 2:
         return !!selectedTemplate;
       case 3:
-        return offerPercentage >= 50 && offerPercentage <= 100;
+        return offerAmount > 0 && (!arvKnown || customOfferAmount !== null || (offerPercentage >= 50 && offerPercentage <= 100));
       case 4:
         if (smsEnabled && !twilioNumber) return false;
         return emailEnabled || smsEnabled || scheduleType === "draft";
@@ -279,37 +285,90 @@ export default function OfferCampaignWizard() {
       return;
     }
 
+    if (!deal.propertyId || !organization || !user) {
+      toast.error("This listing isn't linked to a property record, so the offer can't be saved.");
+      return;
+    }
+    const recipientEmail = dealSetupData.listingAgent?.email?.trim() || "";
+    const recipientPhone = dealSetupData.listingAgent?.phone?.trim() || "";
+    const isDraft = scheduleType === "draft";
+    const sendNow = scheduleType === "immediate";
+    if (sendNow && ((emailEnabled && !recipientEmail) || (smsEnabled && !recipientPhone))) {
+      toast.error("Add the recipient's email or phone in Step 1 before sending.");
+      return;
+    }
+
     setIsSubmitting(true);
-
     try {
-      // Simulate campaign creation
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const { data: offer, error } = await supabase
+        .from("offers")
+        .insert({
+          property_id: deal.propertyId,
+          organization_id: organization.id,
+          created_by: user.id,
+          offer_amount: offerAmount,
+          offer_type: selectedTemplate,
+          sent_via: [emailEnabled && "email", smsEnabled && "sms"].filter(Boolean).join(",") || null,
+          notes: [
+            isDraft ? "Draft" : sendNow ? null : "Scheduled sending is not available yet",
+            dealSetupData.buyerAgent
+              ? `Buyer's agent: ${[dealSetupData.buyerAgent.name, dealSetupData.buyerAgent.brokerage, dealSetupData.buyerAgent.email, dealSetupData.buyerAgent.phone].filter(Boolean).join(" · ")}`
+              : null,
+          ].filter(Boolean).join("\n") || null,
+        })
+        .select("id")
+        .single();
+      if (error) throw error;
 
-      if (scheduleType === "draft") {
-        toast.success("Campaign saved as draft");
+      if (!sendNow) {
+        toast.success(isDraft ? "Offer saved as draft" : "Offer saved", {
+          description: isDraft ? undefined : "Scheduled and drip sending aren't available yet — send it immediately when ready.",
+        });
+        navigate(`/marketplace/deal/${deal.id}`);
+        return;
+      }
+
+      const channels: { channel: "email" | "sms"; to: string; subject?: string; body: string }[] = [];
+      if (emailEnabled) channels.push({ channel: "email", to: recipientEmail, subject: emailSubject, body: emailBody });
+      if (smsEnabled) channels.push({ channel: "sms", to: recipientPhone, body: smsBody });
+
+      let sentCount = 0;
+      const failures: string[] = [];
+      for (const c of channels) {
+        const { data: delivery } = await supabase
+          .from("offer_deliveries")
+          .insert({
+            offer_id: offer.id, property_id: deal.propertyId, user_id: user.id, channel: c.channel, status: "queued",
+            recipient_email: c.channel === "email" ? c.to : null, recipient_phone: c.channel === "sms" ? c.to : null,
+            content: { subject: c.subject ?? null, body: c.body },
+          })
+          .select("id")
+          .single();
+        const res = await sendComms({
+          organizationId: organization.id, channel: c.channel, to: c.to, subject: c.subject, body: c.body,
+          contactName: dealSetupData.listingAgent?.name, entityType: "offer", entityId: offer.id, propertyId: deal.propertyId,
+        });
+        if (delivery) {
+          await supabase
+            .from("offer_deliveries")
+            .update(res.ok ? { status: "sent", sent_at: new Date().toISOString() } : { status: "failed", error_message: res.message })
+            .eq("id", delivery.id);
+        }
+        if (res.ok) sentCount++;
+        else failures.push(res.message);
+      }
+      if (sentCount > 0) {
+        await supabase.from("offers").update({ sent_date: new Date().toISOString() }).eq("id", offer.id);
+      }
+
+      if (failures.length === 0) {
+        toast.success("Offer sent", { description: `Your offer for ${deal.address} was delivered to the provider.` });
         navigate(`/marketplace/deal/${deal.id}`);
       } else {
-        // Show success toast and redirect to transaction page
-        toast.success("Offer Sent Successfully!", {
-          description: `Your offer for ${deal.address} is now being tracked. Redirecting to Transaction Roadmap...`,
-          duration: 4000,
-        });
-        
-        // Redirect to the transaction page for this deal
-        setTimeout(() => {
-          navigate(`/transactions/${deal.id}`, { 
-            state: { 
-              newTransaction: true,
-              offerAmount,
-              offerPercentage: effectivePercentage,
-              autoFollowUp,
-              followUpDays,
-            } 
-          });
-        }, 500);
+        toast.error(sentCount > 0 ? "Offer partly sent" : "Offer saved but not sent", { description: failures.join(" · ") });
       }
     } catch (error) {
-      toast.error("Failed to send offer");
+      toast.error("Failed to save offer", { description: error instanceof Error ? error.message : undefined });
     } finally {
       setIsSubmitting(false);
     }
@@ -421,7 +480,7 @@ Best regards,
     reviewInsight,
     isOnMarket,
     navigate,
-    mockContact,
+    ownerContact,
     setCurrentStep,
     isSubmitting,
     dealSetupData,
@@ -480,11 +539,15 @@ Best regards,
                 {/* Image Gallery */}
                 <Card className="overflow-hidden">
                   <div className="relative aspect-[4/3]">
-                    <img
-                      src={propertyImages[currentImageIndex]}
-                      alt={`Property ${currentImageIndex + 1}`}
-                      className="w-full h-full object-cover"
-                    />
+                    {propertyImages.length ? (
+                      <img
+                        src={propertyImages[currentImageIndex]}
+                        alt={`Property ${currentImageIndex + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-muted flex items-center justify-center text-sm text-muted-foreground">No photos added</div>
+                    )}
                     <div className="absolute inset-0 flex items-center justify-between p-2">
                       <Button
                         variant="secondary"
@@ -552,10 +615,10 @@ Best regards,
 
                     <div className="flex items-center gap-4 flex-wrap">
                       <div className="text-2xl font-bold text-foreground">
-                        ${deal.price.toLocaleString()}
+                        {formatCurrency(deal.price)}
                       </div>
                       <div className="text-lg font-semibold text-success">
-                        ARV: ${deal.arv.toLocaleString()}
+                        ARV: {formatCurrency(deal.arv)}
                       </div>
                     </div>
 
@@ -564,28 +627,28 @@ Best regards,
                         <div className="flex items-center justify-center gap-1 text-muted-foreground">
                           <Bed className="h-4 w-4" />
                         </div>
-                        <p className="font-semibold">{deal.beds}</p>
+                        <p className="font-semibold">{deal.beds ?? "—"}</p>
                         <p className="text-xs text-muted-foreground">Beds</p>
                       </div>
                       <div className="text-center">
                         <div className="flex items-center justify-center gap-1 text-muted-foreground">
                           <Bath className="h-4 w-4" />
                         </div>
-                        <p className="font-semibold">{deal.baths}</p>
+                        <p className="font-semibold">{deal.baths ?? "—"}</p>
                         <p className="text-xs text-muted-foreground">Baths</p>
                       </div>
                       <div className="text-center">
                         <div className="flex items-center justify-center gap-1 text-muted-foreground">
                           <Ruler className="h-4 w-4" />
                         </div>
-                        <p className="font-semibold">{deal.sqft.toLocaleString()}</p>
+                        <p className="font-semibold">{deal.sqft != null ? deal.sqft.toLocaleString() : "—"}</p>
                         <p className="text-xs text-muted-foreground">Sq Ft</p>
                       </div>
                       <div className="text-center">
                         <div className="flex items-center justify-center gap-1 text-muted-foreground">
                           <Calendar className="h-4 w-4" />
                         </div>
-                        <p className="font-semibold">2005</p>
+                        <p className="font-semibold">{deal.yearBuilt ?? "—"}</p>
                         <p className="text-xs text-muted-foreground">Built</p>
                       </div>
                     </div>
@@ -601,7 +664,7 @@ Best regards,
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">ARV</span>
-                      <span className="font-semibold text-success">${arv.toLocaleString()}</span>
+                      <span className="font-semibold text-success">{formatCurrency(deal.arv)}</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Your Offer ({effectivePercentage}%)</span>
@@ -610,13 +673,13 @@ Best regards,
                     <div className="flex items-center justify-between pt-2 border-t">
                       <span className="text-sm text-muted-foreground">Flipper Profit</span>
                       <span className={cn("font-semibold", flipperProfit > 0 ? "text-success" : "text-destructive")}>
-                        {formatCurrency(flipperProfit)}
+                        {arvKnown ? formatCurrency(flipperProfit) : "—"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Wholesaler Fee</span>
                       <span className={cn("font-semibold", wholesalerProfit > 0 ? "text-success" : "text-destructive")}>
-                        {formatCurrency(wholesalerProfit)}
+                        {arvKnown ? formatCurrency(wholesalerProfit) : "—"}
                       </span>
                     </div>
                   </div>
@@ -652,26 +715,25 @@ Best regards,
                     </div>
                     <div className="flex items-center justify-between py-2 border-b">
                       <span className="text-sm text-muted-foreground">Closing Costs</span>
-                      <span className="font-semibold">${closingCosts.toLocaleString()}</span>
+                      <span className="font-semibold">{arvKnown ? formatCurrency(closingCosts) : "—"}</span>
                     </div>
                     <div className="flex items-center justify-between py-2">
-                      <span className="text-sm text-muted-foreground">Days on Market</span>
-                      <span className="font-semibold">14</span>
+                      <span className="text-sm text-muted-foreground">Days Listed</span>
+                      <span className="font-semibold tabular-nums">{daysListed}</span>
                     </div>
                   </div>
                 </Card>
 
                 {/* Contact Panel */}
-                <ContactPanel
-                  contact={mockContact}
+                {ownerContact && <ContactPanel
+                  contact={ownerContact}
                   propertyAddress={deal.address}
-                  propertyPrice={deal.price}
-                />
+                  propertyPrice={deal.price ?? 0}
+                />}
 
                 {/* Buyers Panel */}
                 <BuyersPanel
                   viewMode="flip"
-                  onShowOnMap={() => {}}
                   propertyAddress={deal.address}
                 />
               </div>
@@ -743,7 +805,7 @@ Best regards,
                     propertyState={deal.state}
                     arv={arv}
                     offerAmount={offerAmount}
-                    pofDocuments={MOCK_POF_DOCUMENTS}
+                    pofDocuments={pofDocuments}
                     listingAgent={dealSetupData.listingAgent || undefined}
                     data={dealSetupData}
                     onUpdate={(updates) => setDealSetupData((prev) => ({ ...prev, ...updates }))}

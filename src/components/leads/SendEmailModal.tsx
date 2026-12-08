@@ -21,6 +21,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Mail } from "lucide-react";
 import { toast } from "sonner";
 import type { SellerLead } from "@/hooks/useSellerLeads";
+import { useOrganizationContext } from "@/hooks/useOrganizationId";
+import { sendComms } from "@/lib/comms-send";
 
 interface SendEmailModalProps {
   lead: SellerLead | null;
@@ -63,6 +65,7 @@ export function SendEmailModal({ lead, open, onOpenChange }: SendEmailModalProps
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
+  const { organizationId } = useOrganizationContext();
 
   if (!lead) return null;
 
@@ -94,16 +97,32 @@ export function SendEmailModal({ lead, open, onOpenChange }: SendEmailModalProps
       return;
     }
 
+    if (!lead.email) {
+      toast.error("This lead has no email address");
+      return;
+    }
+    if (!organizationId) {
+      toast.error("No workspace selected");
+      return;
+    }
+
     setSending(true);
     try {
-      // TODO: Integrate with email sending edge function
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      toast.success("Email sent successfully");
+      const result = await sendComms({
+        organizationId, channel: "email", to: lead.email, subject: subject.trim(), body: body.trim(),
+        contactName: lead.full_name || [lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined,
+        entityType: "seller_lead", entityId: lead.id, propertyId: lead.property_id || undefined,
+      });
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success("Email sent");
       onOpenChange(false);
       setSubject("");
       setBody("");
-    } catch (error) {
-      toast.error("Failed to send email");
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to send email");
     } finally {
       setSending(false);
     }

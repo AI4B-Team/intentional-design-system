@@ -330,6 +330,7 @@ export type Database = {
         Row: {
           appointment_type: string | null
           assigned_to: string | null
+          contact_id: string | null
           created_at: string | null
           created_by: string | null
           duration_minutes: number | null
@@ -337,15 +338,19 @@ export type Database = {
           notes: string | null
           organization_id: string | null
           outcome: string | null
-          property_id: string
+          property_id: string | null
+          reminder_minutes: number | null
+          reminder_sent_at: string | null
           scheduled_time: string
           status: string | null
+          title: string | null
           updated_by: string | null
         }
         ComputedFields: never
         Insert: {
           appointment_type?: string | null
           assigned_to?: string | null
+          contact_id?: string | null
           created_at?: string | null
           created_by?: string | null
           duration_minutes?: number | null
@@ -353,14 +358,18 @@ export type Database = {
           notes?: string | null
           organization_id?: string | null
           outcome?: string | null
-          property_id: string
+          property_id?: string | null
+          reminder_minutes?: number | null
+          reminder_sent_at?: string | null
           scheduled_time: string
           status?: string | null
+          title?: string | null
           updated_by?: string | null
         }
         Update: {
           appointment_type?: string | null
           assigned_to?: string | null
+          contact_id?: string | null
           created_at?: string | null
           created_by?: string | null
           duration_minutes?: number | null
@@ -368,12 +377,22 @@ export type Database = {
           notes?: string | null
           organization_id?: string | null
           outcome?: string | null
-          property_id?: string
+          property_id?: string | null
+          reminder_minutes?: number | null
+          reminder_sent_at?: string | null
           scheduled_time?: string
           status?: string | null
+          title?: string | null
           updated_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "appointments_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "deal_sources"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "appointments_organization_id_fkey"
             columns: ["organization_id"]
@@ -1324,6 +1343,7 @@ export type Database = {
           disposition_category: string | null
           duration_seconds: number | null
           ended_at: string | null
+          follow_up_completed_at: string | null
           follow_up_date: string | null
           follow_up_notes: string | null
           follow_up_time: string | null
@@ -1358,6 +1378,7 @@ export type Database = {
           disposition_category?: string | null
           duration_seconds?: number | null
           ended_at?: string | null
+          follow_up_completed_at?: string | null
           follow_up_date?: string | null
           follow_up_notes?: string | null
           follow_up_time?: string | null
@@ -1391,6 +1412,7 @@ export type Database = {
           disposition_category?: string | null
           duration_seconds?: number | null
           ended_at?: string | null
+          follow_up_completed_at?: string | null
           follow_up_date?: string | null
           follow_up_notes?: string | null
           follow_up_time?: string | null
@@ -3185,6 +3207,11 @@ export type Database = {
           deals_sent: number | null
           email: string | null
           facebook: string | null
+          ghl_contact_id: string | null
+          ghl_last_sync: string | null
+          ghl_opportunity_id: string | null
+          ghl_push_error: string | null
+          ghl_push_status: string | null
           id: string
           instagram: string | null
           insurance_verified: boolean | null
@@ -3230,6 +3257,11 @@ export type Database = {
           deals_sent?: number | null
           email?: string | null
           facebook?: string | null
+          ghl_contact_id?: string | null
+          ghl_last_sync?: string | null
+          ghl_opportunity_id?: string | null
+          ghl_push_error?: string | null
+          ghl_push_status?: string | null
           id?: string
           instagram?: string | null
           insurance_verified?: boolean | null
@@ -3274,6 +3306,11 @@ export type Database = {
           deals_sent?: number | null
           email?: string | null
           facebook?: string | null
+          ghl_contact_id?: string | null
+          ghl_last_sync?: string | null
+          ghl_opportunity_id?: string | null
+          ghl_push_error?: string | null
+          ghl_push_status?: string | null
           id?: string
           instagram?: string | null
           insurance_verified?: boolean | null
@@ -4032,6 +4069,175 @@ export type Database = {
           },
         ]
       }
+      document_folders: {
+        Row: {
+          color: string
+          created_at: string
+          created_by: string | null
+          deal_source_id: string | null
+          id: string
+          is_favorite: boolean
+          name: string
+          organization_id: string
+          parent_id: string | null
+          property_id: string | null
+          system_key: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          color?: string
+          created_at?: string
+          created_by?: string | null
+          deal_source_id?: string | null
+          id?: string
+          is_favorite?: boolean
+          name: string
+          organization_id: string
+          parent_id?: string | null
+          property_id?: string | null
+          system_key?: string | null
+          updated_at?: string
+        }
+        Update: {
+          color?: string
+          created_at?: string
+          created_by?: string | null
+          deal_source_id?: string | null
+          id?: string
+          is_favorite?: boolean
+          name?: string
+          organization_id?: string
+          parent_id?: string | null
+          property_id?: string | null
+          system_key?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "document_folders_deal_source_id_fkey"
+            columns: ["deal_source_id"]
+            isOneToOne: false
+            referencedRelation: "deal_sources"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "document_folders_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "document_folders_parent_fk"
+            columns: ["parent_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "document_folders"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "document_folders_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      documents: {
+        Row: {
+          created_at: string
+          deal_source_id: string | null
+          folder_id: string | null
+          id: string
+          mime_type: string | null
+          name: string
+          organization_id: string
+          property_id: string | null
+          sha256: string | null
+          size_bytes: number
+          source: Database["public"]["Enums"]["document_source"]
+          storage_path: string
+          tags: string[]
+          transaction_id: string | null
+          updated_at: string
+          uploaded_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          deal_source_id?: string | null
+          folder_id?: string | null
+          id?: string
+          mime_type?: string | null
+          name: string
+          organization_id: string
+          property_id?: string | null
+          sha256?: string | null
+          size_bytes?: number
+          source?: Database["public"]["Enums"]["document_source"]
+          storage_path: string
+          tags?: string[]
+          transaction_id?: string | null
+          updated_at?: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          deal_source_id?: string | null
+          folder_id?: string | null
+          id?: string
+          mime_type?: string | null
+          name?: string
+          organization_id?: string
+          property_id?: string | null
+          sha256?: string | null
+          size_bytes?: number
+          source?: Database["public"]["Enums"]["document_source"]
+          storage_path?: string
+          tags?: string[]
+          transaction_id?: string | null
+          updated_at?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "documents_deal_source_id_fkey"
+            columns: ["deal_source_id"]
+            isOneToOne: false
+            referencedRelation: "deal_sources"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "documents_folder_fk"
+            columns: ["folder_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "document_folders"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "documents_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "documents_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "documents_transaction_id_fkey"
+            columns: ["transaction_id"]
+            isOneToOne: false
+            referencedRelation: "property_transactions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       driving_sessions: {
         Row: {
           active_duration_seconds: number | null
@@ -4112,6 +4318,443 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "driving_sessions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      esign_envelopes: {
+        Row: {
+          certificate_pdf_path: string | null
+          completed_at: string | null
+          completed_pdf_path: string | null
+          created_at: string
+          created_by: string
+          expires_at: string | null
+          expiry_notified_at: string | null
+          id: string
+          last_reminder_at: string | null
+          message: string | null
+          organization_id: string
+          page_count: number
+          property_id: string | null
+          reminder_frequency_days: number | null
+          self_sign_mode: string
+          sent_at: string | null
+          signing_order: Database["public"]["Enums"]["esign_signing_order"]
+          source_pdf_path: string
+          status: Database["public"]["Enums"]["esign_envelope_status"]
+          template_id: string | null
+          title: string
+          updated_at: string
+          void_reason: string | null
+          voided_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          certificate_pdf_path?: string | null
+          completed_at?: string | null
+          completed_pdf_path?: string | null
+          created_at?: string
+          created_by: string
+          expires_at?: string | null
+          expiry_notified_at?: string | null
+          id?: string
+          last_reminder_at?: string | null
+          message?: string | null
+          organization_id: string
+          page_count: number
+          property_id?: string | null
+          reminder_frequency_days?: number | null
+          self_sign_mode?: string
+          sent_at?: string | null
+          signing_order?: Database["public"]["Enums"]["esign_signing_order"]
+          source_pdf_path: string
+          status?: Database["public"]["Enums"]["esign_envelope_status"]
+          template_id?: string | null
+          title: string
+          updated_at?: string
+          void_reason?: string | null
+          voided_at?: string | null
+        }
+        Update: {
+          certificate_pdf_path?: string | null
+          completed_at?: string | null
+          completed_pdf_path?: string | null
+          created_at?: string
+          created_by?: string
+          expires_at?: string | null
+          expiry_notified_at?: string | null
+          id?: string
+          last_reminder_at?: string | null
+          message?: string | null
+          organization_id?: string
+          page_count?: number
+          property_id?: string | null
+          reminder_frequency_days?: number | null
+          self_sign_mode?: string
+          sent_at?: string | null
+          signing_order?: Database["public"]["Enums"]["esign_signing_order"]
+          source_pdf_path?: string
+          status?: Database["public"]["Enums"]["esign_envelope_status"]
+          template_id?: string | null
+          title?: string
+          updated_at?: string
+          void_reason?: string | null
+          voided_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_envelopes_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "esign_envelopes_property_id_fkey"
+            columns: ["property_id"]
+            isOneToOne: false
+            referencedRelation: "properties"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "esign_envelopes_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "esign_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      esign_events: {
+        Row: {
+          actor_email: string | null
+          created_at: string
+          envelope_id: string
+          event_type: string
+          id: string
+          ip: string | null
+          metadata: NonNullable<Json>
+          recipient_id: string | null
+          user_agent: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor_email?: string | null
+          created_at?: string
+          envelope_id: string
+          event_type: string
+          id?: string
+          ip?: string | null
+          metadata?: NonNullable<Json>
+          recipient_id?: string | null
+          user_agent?: string | null
+        }
+        Update: {
+          actor_email?: string | null
+          created_at?: string
+          envelope_id?: string
+          event_type?: string
+          id?: string
+          ip?: string | null
+          metadata?: NonNullable<Json>
+          recipient_id?: string | null
+          user_agent?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_events_envelope_id_fkey"
+            columns: ["envelope_id"]
+            isOneToOne: false
+            referencedRelation: "esign_envelopes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "esign_events_recipient_id_fkey"
+            columns: ["recipient_id"]
+            isOneToOne: false
+            referencedRelation: "esign_recipients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      esign_fields: {
+        Row: {
+          created_at: string
+          envelope_id: string
+          filled_at: string | null
+          height: number
+          id: string
+          label: string | null
+          page: number
+          recipient_id: string
+          required: boolean
+          type: Database["public"]["Enums"]["esign_field_type"]
+          updated_at: string
+          value: string | null
+          width: number
+          x: number
+          y: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          envelope_id: string
+          filled_at?: string | null
+          height: number
+          id?: string
+          label?: string | null
+          page: number
+          recipient_id: string
+          required?: boolean
+          type: Database["public"]["Enums"]["esign_field_type"]
+          updated_at?: string
+          value?: string | null
+          width: number
+          x: number
+          y: number
+        }
+        Update: {
+          created_at?: string
+          envelope_id?: string
+          filled_at?: string | null
+          height?: number
+          id?: string
+          label?: string | null
+          page?: number
+          recipient_id?: string
+          required?: boolean
+          type?: Database["public"]["Enums"]["esign_field_type"]
+          updated_at?: string
+          value?: string | null
+          width?: number
+          x?: number
+          y?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_fields_envelope_fk"
+            columns: ["envelope_id"]
+            isOneToOne: false
+            referencedRelation: "esign_envelopes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "esign_fields_recipient_envelope_fk"
+            columns: ["recipient_id", "envelope_id"]
+            isOneToOne: false
+            referencedRelation: "esign_recipients"
+            referencedColumns: ["id", "envelope_id"]
+          },
+        ]
+      }
+      esign_processing_state: {
+        Row: {
+          last_processed_at: string
+          organization_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          last_processed_at: string
+          organization_id: string
+        }
+        Update: {
+          last_processed_at?: string
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_processing_state_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      esign_recipients: {
+        Row: {
+          access_token_hash: string | null
+          consent_at: string | null
+          created_at: string
+          decline_reason: string | null
+          declined_at: string | null
+          email: string
+          envelope_id: string
+          id: string
+          is_sender: boolean
+          last_viewed_at: string | null
+          name: string
+          organization_id: string
+          role: Database["public"]["Enums"]["esign_recipient_role"]
+          routing_order: number
+          sent_at: string | null
+          signature_image_path: string | null
+          signed_at: string | null
+          signer_ip: string | null
+          signer_user_agent: string | null
+          status: Database["public"]["Enums"]["esign_recipient_status"]
+          token_expires_at: string | null
+          updated_at: string
+          view_count: number
+          viewed_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          access_token_hash?: string | null
+          consent_at?: string | null
+          created_at?: string
+          decline_reason?: string | null
+          declined_at?: string | null
+          email: string
+          envelope_id: string
+          id?: string
+          is_sender?: boolean
+          last_viewed_at?: string | null
+          name: string
+          organization_id: string
+          role?: Database["public"]["Enums"]["esign_recipient_role"]
+          routing_order?: number
+          sent_at?: string | null
+          signature_image_path?: string | null
+          signed_at?: string | null
+          signer_ip?: string | null
+          signer_user_agent?: string | null
+          status?: Database["public"]["Enums"]["esign_recipient_status"]
+          token_expires_at?: string | null
+          updated_at?: string
+          view_count?: number
+          viewed_at?: string | null
+        }
+        Update: {
+          access_token_hash?: string | null
+          consent_at?: string | null
+          created_at?: string
+          decline_reason?: string | null
+          declined_at?: string | null
+          email?: string
+          envelope_id?: string
+          id?: string
+          is_sender?: boolean
+          last_viewed_at?: string | null
+          name?: string
+          organization_id?: string
+          role?: Database["public"]["Enums"]["esign_recipient_role"]
+          routing_order?: number
+          sent_at?: string | null
+          signature_image_path?: string | null
+          signed_at?: string | null
+          signer_ip?: string | null
+          signer_user_agent?: string | null
+          status?: Database["public"]["Enums"]["esign_recipient_status"]
+          token_expires_at?: string | null
+          updated_at?: string
+          view_count?: number
+          viewed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_recipients_envelope_org_fk"
+            columns: ["envelope_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "esign_envelopes"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "esign_recipients_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      esign_templates: {
+        Row: {
+          category: string
+          created_at: string
+          created_by: string
+          description: string | null
+          fields: NonNullable<Json>
+          id: string
+          name: string
+          organization_id: string
+          page_count: number
+          roles: NonNullable<Json>
+          source_pdf_path: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          category?: string
+          created_at?: string
+          created_by: string
+          description?: string | null
+          fields?: NonNullable<Json>
+          id?: string
+          name: string
+          organization_id: string
+          page_count: number
+          roles?: NonNullable<Json>
+          source_pdf_path: string
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          created_by?: string
+          description?: string | null
+          fields?: NonNullable<Json>
+          id?: string
+          name?: string
+          organization_id?: string
+          page_count?: number
+          roles?: NonNullable<Json>
+          source_pdf_path?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_templates_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      esign_user_signatures: {
+        Row: {
+          initials_image_path: string | null
+          organization_id: string
+          signature_image_path: string
+          typed_name: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          initials_image_path?: string | null
+          organization_id: string
+          signature_image_path: string
+          typed_name?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          initials_image_path?: string | null
+          organization_id?: string
+          signature_image_path?: string
+          typed_name?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_user_signatures_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -4439,6 +5082,36 @@ export type Database = {
           },
         ]
       }
+      ghl_connection_secrets: {
+        Row: {
+          created_at: string
+          organization_id: string
+          private_token: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          organization_id: string
+          private_token?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          organization_id?: string
+          private_token?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ghl_connection_secrets_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ghl_connections: {
         Row: {
           access_token: string | null
@@ -4450,16 +5123,19 @@ export type Database = {
           field_mappings: Json | null
           ghl_calendar_id: string | null
           ghl_pipeline_id: string | null
+          has_token: boolean
           id: string
           is_active: boolean | null
           last_sync_at: string | null
           location_id: string | null
           organization_id: string | null
           refresh_token: string | null
+          settings: NonNullable<Json>
           stage_mappings: Json | null
           sync_appointments_enabled: boolean | null
           sync_contacts_enabled: boolean | null
           sync_pipeline_enabled: boolean | null
+          token_last4: string | null
           two_way_sync_enabled: boolean | null
           updated_at: string | null
           user_id: string
@@ -4475,16 +5151,19 @@ export type Database = {
           field_mappings?: Json | null
           ghl_calendar_id?: string | null
           ghl_pipeline_id?: string | null
+          has_token?: boolean
           id?: string
           is_active?: boolean | null
           last_sync_at?: string | null
           location_id?: string | null
           organization_id?: string | null
           refresh_token?: string | null
+          settings?: NonNullable<Json>
           stage_mappings?: Json | null
           sync_appointments_enabled?: boolean | null
           sync_contacts_enabled?: boolean | null
           sync_pipeline_enabled?: boolean | null
+          token_last4?: string | null
           two_way_sync_enabled?: boolean | null
           updated_at?: string | null
           user_id: string
@@ -4499,16 +5178,19 @@ export type Database = {
           field_mappings?: Json | null
           ghl_calendar_id?: string | null
           ghl_pipeline_id?: string | null
+          has_token?: boolean
           id?: string
           is_active?: boolean | null
           last_sync_at?: string | null
           location_id?: string | null
           organization_id?: string | null
           refresh_token?: string | null
+          settings?: NonNullable<Json>
           stage_mappings?: Json | null
           sync_appointments_enabled?: boolean | null
           sync_contacts_enabled?: boolean | null
           sync_pipeline_enabled?: boolean | null
+          token_last4?: string | null
           two_way_sync_enabled?: boolean | null
           updated_at?: string | null
           user_id?: string
@@ -4516,6 +5198,85 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "ghl_connections_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ghl_location_limits: {
+        Row: {
+          day: string
+          day_requests: number
+          location_id: string
+          next_request_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          day?: string
+          day_requests?: number
+          location_id: string
+          next_request_at?: string
+        }
+        Update: {
+          day?: string
+          day_requests?: number
+          location_id?: string
+          next_request_at?: string
+        }
+        Relationships: []
+      }
+      ghl_push_queue: {
+        Row: {
+          attempts: number
+          available_at: string
+          batch_id: string
+          created_at: string
+          error_message: string | null
+          id: string
+          locked_at: string | null
+          organization_id: string
+          record_id: string
+          record_type: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          available_at?: string
+          batch_id?: string
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          locked_at?: string | null
+          organization_id: string
+          record_id: string
+          record_type: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          attempts?: number
+          available_at?: string
+          batch_id?: string
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          locked_at?: string | null
+          organization_id?: string
+          record_id?: string
+          record_type?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ghl_push_queue_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -7689,6 +8450,9 @@ export type Database = {
           fips: string | null
           ghl_contact_id: string | null
           ghl_last_sync: string | null
+          ghl_opportunity_id: string | null
+          ghl_push_error: string | null
+          ghl_push_status: string | null
           id: string
           last_data_pull: string | null
           last_sale_date: string | null
@@ -7759,6 +8523,9 @@ export type Database = {
           fips?: string | null
           ghl_contact_id?: string | null
           ghl_last_sync?: string | null
+          ghl_opportunity_id?: string | null
+          ghl_push_error?: string | null
+          ghl_push_status?: string | null
           id?: string
           last_data_pull?: string | null
           last_sale_date?: string | null
@@ -7828,6 +8595,9 @@ export type Database = {
           fips?: string | null
           ghl_contact_id?: string | null
           ghl_last_sync?: string | null
+          ghl_opportunity_id?: string | null
+          ghl_push_error?: string | null
+          ghl_push_status?: string | null
           id?: string
           last_data_pull?: string | null
           last_sale_date?: string | null
@@ -10502,6 +11272,7 @@ export type Database = {
         }
         Returns: Json
       }
+      appointment_in_app_reminders: { Args: { p_org: string }; Returns: number }
       bulk_sync_contacts: { Args: { p_user_id: string }; Returns: Json }
       calculate_distance_miles: {
         Args: { lat1: number; lat2: number; lng1: number; lng2: number }
@@ -10516,6 +11287,18 @@ export type Database = {
           p_timeline: string
         }
         Returns: number
+      }
+      claim_esign_processing: { Args: { p_org: string }; Returns: boolean }
+      commit_esign_signature: {
+        Args: {
+          p_hash: string
+          p_ip: string
+          p_recipient: string
+          p_signature_path: string
+          p_user_agent: string
+          p_values: Json
+        }
+        Returns: boolean
       }
       create_organization_with_owner: {
         Args: {
@@ -10564,6 +11347,16 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      decline_esign_signature: {
+        Args: {
+          p_hash: string
+          p_ip: string
+          p_reason: string
+          p_recipient: string
+          p_user_agent: string
+        }
+        Returns: boolean
+      }
       deduct_credits: {
         Args: {
           p_amount: number
@@ -10574,6 +11367,30 @@ export type Database = {
         }
         Returns: Json
       }
+      document_delete_folder: {
+        Args: { p_folder: string; p_move_contents?: boolean }
+        Returns: undefined
+      }
+      document_ensure_defaults: { Args: { p_org: string }; Returns: undefined }
+      document_ensure_property_folder: {
+        Args: { p_property: string }
+        Returns: string
+      }
+      document_folder_stats: {
+        Args: { p_org: string }
+        Returns: {
+          direct_count: number
+          file_count: number
+          folder_id: string
+          last_modified: string
+        }[]
+      }
+      esign_editable_draft: { Args: { p_envelope: string }; Returns: boolean }
+      esign_parent_deleted: {
+        Args: { p_envelope: string; p_org: string }
+        Returns: boolean
+      }
+      esign_storage_writable: { Args: { p_name: string }; Returns: boolean }
       generate_address_hash: {
         Args: { normalized_address: string }
         Returns: string
@@ -10604,6 +11421,42 @@ export type Database = {
         Returns: string
       }
       get_user_role: { Args: Record<PropertyKey, never>; Returns: string }
+      ghl_claim_queue: {
+        Args: { p_limit?: number; p_org?: string }
+        Returns: {
+          attempts: number
+          available_at: string
+          batch_id: string
+          created_at: string
+          error_message: string | null
+          id: string
+          locked_at: string | null
+          organization_id: string
+          record_id: string
+          record_type: string
+          status: string
+          updated_at: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "ghl_push_queue"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      ghl_disconnect: { Args: { p_org: string }; Returns: undefined }
+      ghl_reserve_request: { Args: { p_location: string }; Returns: number }
+      ghl_save_connection: {
+        Args: {
+          p_location: string
+          p_name: string
+          p_org: string
+          p_token: string
+          p_user: string
+        }
+        Returns: string
+      }
       has_org_role: {
         Args: { org_id: string; required_role: string }
         Returns: boolean
@@ -10622,6 +11475,14 @@ export type Database = {
           p_zip?: string
         }
         Returns: string
+      }
+      process_esign_expirations: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      record_esign_view: {
+        Args: { p_ip: string; p_recipient_id: string; p_user_agent: string }
+        Returns: undefined
       }
       update_queue_stats: { Args: { p_queue_id: string }; Returns: undefined }
       upsert_contact_from_source: {
@@ -10649,6 +11510,31 @@ export type Database = {
     }
     Enums: {
       bug_severity: "low" | "medium" | "high"
+      document_source: "upload" | "esign" | "pof"
+      esign_envelope_status:
+        | "draft"
+        | "sent"
+        | "in_progress"
+        | "completed"
+        | "declined"
+        | "voided"
+        | "expired"
+      esign_field_type:
+        | "signature"
+        | "initials"
+        | "date_signed"
+        | "text"
+        | "checkbox"
+        | "name"
+        | "email"
+      esign_recipient_role: "signer" | "cc" | "approver"
+      esign_recipient_status:
+        | "pending"
+        | "sent"
+        | "viewed"
+        | "signed"
+        | "declined"
+      esign_signing_order: "sequential" | "parallel"
       feedback_status:
         | "open"
         | "in_progress"
@@ -10811,6 +11697,34 @@ export const Constants = {
   public: {
     Enums: {
       bug_severity: ["low", "medium", "high"],
+      document_source: ["upload", "esign", "pof"],
+      esign_envelope_status: [
+        "draft",
+        "sent",
+        "in_progress",
+        "completed",
+        "declined",
+        "voided",
+        "expired",
+      ],
+      esign_field_type: [
+        "signature",
+        "initials",
+        "date_signed",
+        "text",
+        "checkbox",
+        "name",
+        "email",
+      ],
+      esign_recipient_role: ["signer", "cc", "approver"],
+      esign_recipient_status: [
+        "pending",
+        "sent",
+        "viewed",
+        "signed",
+        "declined",
+      ],
+      esign_signing_order: ["sequential", "parallel"],
       feedback_status: [
         "open",
         "in_progress",

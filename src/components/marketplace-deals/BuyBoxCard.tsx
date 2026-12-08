@@ -30,7 +30,7 @@ import {
 import { BuyBox } from '@/types/property-scout';
 
 interface BuyBoxCardProps {
-  buyBox: BuyBox & { matchCount?: number };
+  buyBox: BuyBox & { matchCount?: number | null; offersSent?: number | null; dealsClosed?: number | null };
   onEdit: (buyBox: BuyBox) => void;
   onDuplicate: (buyBox: BuyBox) => void;
   onToggleActive: (id: string) => void;
@@ -143,7 +143,11 @@ export const BuyBoxCard: React.FC<BuyBoxCardProps> = ({
             </Badge>
             <div className="text-sm">
               <span className="text-muted-foreground">Matches: </span>
-              <span className="font-semibold text-primary">{buyBox.matchCount || 0}</span>
+              <span className="font-semibold text-primary tabular-nums">{buyBox.matchCount ?? "—"}</span>
+              <span className="text-muted-foreground ml-3">Offers Sent: </span>
+              <span className="font-semibold tabular-nums">{buyBox.offersSent ?? 0}</span>
+              <span className="text-muted-foreground ml-3">Deals Closed: </span>
+              <span className="font-semibold tabular-nums">{buyBox.dealsClosed ?? 0}</span>
             </div>
           </div>
 
@@ -321,7 +325,11 @@ export const BuyBoxCard: React.FC<BuyBoxCardProps> = ({
           </Badge>
           <div className="flex items-center gap-1.5 text-sm">
             <span className="text-muted-foreground">Matches:</span>
-            <span className="font-semibold text-primary">{buyBox.matchCount || 0}</span>
+            <span className="font-semibold text-primary tabular-nums">{buyBox.matchCount ?? "—"}</span>
+              <span className="text-muted-foreground ml-3">Offers Sent: </span>
+              <span className="font-semibold tabular-nums">{buyBox.offersSent ?? 0}</span>
+              <span className="text-muted-foreground ml-3">Deals Closed: </span>
+              <span className="font-semibold tabular-nums">{buyBox.dealsClosed ?? 0}</span>
           </div>
         </div>
       </div>
