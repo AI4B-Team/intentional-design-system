@@ -1,3 +1,6 @@
+import { useMemo } from "react";
+import { useAppointments } from "@/hooks/useAppointments";
+import { appointmentTitle } from "@/components/appointments/appointment-helpers";
 import { useQuery } from "@tanstack/react-query";
 import { format, parseISO, isSameDay, differenceInDays, startOfMonth, endOfMonth, startOfWeek, endOfWeek, addMonths, subMonths } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,14 +15,16 @@ export function useCalendarEvents(currentDate: Date) {
   const organizationId = useCurrentOrganizationId();
   const monthStart = startOfMonth(currentDate);
   const monthEnd = endOfMonth(currentDate);
-  const rangeStart = startOfWeek(subMonths(monthStart, 1));
-  const rangeEnd = endOfWeek(addMonths(monthEnd, 1));
+  const rangeStart = useMemo(() => startOfWeek(subMonths(startOfMonth(currentDate), 1)), [currentDate]);
+  const rangeEnd = useMemo(() => endOfWeek(addMonths(endOfMonth(currentDate), 1)), [currentDate]);
 
-  return useQuery({
+  const appointments = useAppointments();
+  const query = useQuery({
     queryKey: ["calendar-events", organizationId, user?.id, format(rangeStart, "yyyy-MM-dd"), format(rangeEnd, "yyyy-MM-dd")],
     enabled: !!user?.id,
     queryFn: async (): Promise<CalendarEvent[]> => {
-      const userId = user!.id;
+      if (!user) throw new Error("Not authenticated");
+      const userId = user.id;
       const events: CalendarEvent[] = [];
 
       // 1. Fetch from unified_actions (canonical source)
@@ -68,32 +73,6 @@ export function useCalendarEvents(currentDate: Date) {
         if (action.source_ref) unifiedIds.add(action.source_ref);
       });
 
-      // 2. Legacy: appointments (skip if already in unified_actions)
-      const { data: appointments } = await scopeToWorkspace(
-        supabase.from("appointments").select(`id, scheduled_time, appointment_type, status, notes, property_id, properties!inner(address, city, state)`),
-        organizationId,
-        userId,
-        "created_by",
-      )
-        .gte("scheduled_time", rangeStart.toISOString())
-        .lte("scheduled_time", rangeEnd.toISOString())
-        .order("scheduled_time", { ascending: true });
-
-      appointments?.forEach((apt) => {
-        if (unifiedIds.has(apt.id)) return; // Already in unified_actions
-        const prop = apt.properties as unknown as { address: string; city: string; state: string };
-        events.push({
-          id: apt.id,
-          title: `${apt.appointment_type || "Appointment"} - ${prop.address}`,
-          date: parseISO(apt.scheduled_time),
-          time: format(parseISO(apt.scheduled_time), "h:mm a"),
-          type: "appointment",
-          status: apt.status || "scheduled",
-          propertyId: apt.property_id,
-          propertyAddress: `${prop.address}, ${prop.city}`,
-        });
-      });
-
       // 3. Legacy: follow-ups from calls (skip if already in unified_actions)
       const { data: followups } = await scopeToWorkspace(
         supabase.from("calls").select(`id, follow_up_date, follow_up_time, follow_up_notes, contact_name, property_id, properties(address, city), created_at`),
@@ -107,7 +86,8 @@ export function useCalendarEvents(currentDate: Date) {
       followups?.forEach((f) => {
         if (unifiedIds.has(f.id)) return;
         const prop = f.properties as unknown as { address: string; city: string } | null;
-        const d = parseISO(f.follow_up_date!);
+        if (!f.follow_up_date) return;
+        const d = parseISO(f.follow_up_date);
         const isOverdue = d < new Date() && !isSameDay(d, new Date());
         const lastContactDays = f.created_at ? differenceInDays(new Date(), parseISO(f.created_at)) : undefined;
         events.push({
@@ -159,4 +139,11 @@ export function useCalendarEvents(currentDate: Date) {
     },
     refetchInterval: 5 * 60 * 1000, // 5 min — keeps backend load low
   });
+  const data = useMemo(() => {
+    const linked = (appointments.data || []).filter(a => a.status !== "cancelled" && new Date(a.scheduled_time) >= rangeStart && new Date(a.scheduled_time) <= rangeEnd).map((a): CalendarEvent => ({
+      id: a.id, title: appointmentTitle(a), date: parseISO(a.scheduled_time), time: format(parseISO(a.scheduled_time), "h:mm a"), type: "appointment", status: a.status || "scheduled", propertyId: a.property_id || undefined, propertyAddress: a.properties?.address, contactName: a.deal_sources?.name, meta: { notes: a.notes, outcome: a.outcome, appointment: true }, urgency: "low",
+    }));
+    return [...(query.data || []), ...linked].sort((a,b) => a.date.getTime() - b.date.getTime());
+  }, [query.data, appointments.data, rangeStart, rangeEnd]);
+  return { ...query, data, isLoading: query.isLoading || appointments.isLoading, isError: query.isError || appointments.isError, error: query.error || appointments.error };
 }

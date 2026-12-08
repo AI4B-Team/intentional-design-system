@@ -1,7 +1,10 @@
 import React, { useState, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAppointments, useSaveAppointment } from "@/hooks/useAppointments";
+import { AppointmentEditor } from "@/components/appointments/AppointmentEditor";
+import { appointmentTitle } from "@/components/appointments/appointment-helpers";
 import { supabase } from "@/integrations/supabase/client";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -99,6 +102,10 @@ import { EventActions, AIContext } from "@/components/calendar/EventActions";
 
 export default function Calendar() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const appointmentsQuery = useAppointments();
+  const saveAppointment = useSaveAppointment();
+  const [newAppointment, setNewAppointment] = useState(false);
   const completeAction = useCompleteAction();
   const updateAction = useUpdateAction();
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -161,24 +168,25 @@ export default function Calendar() {
           .eq("id", callId);
         if (error) throw error;
       } else if (!eventId.startsWith("demo-") && !eventId.startsWith("stale-")) {
-        // Legacy appointment
-        const { error } = await supabase
-          .from("appointments")
-          .update({ scheduled_time: newISO })
-          .eq("id", eventId);
-        if (error) throw error;
+        const appointment = appointmentsQuery.data?.find(a => a.id === eventId);
+        if (!appointment) throw new Error("Appointment not found");
+        await saveAppointment.mutateAsync({ id: eventId, values: {
+          title: appointmentTitle(appointment), scheduled_time: newISO, appointment_type: appointment.appointment_type || "walkthrough", duration_minutes: appointment.duration_minutes || 30,
+          property_id: appointment.property_id, contact_id: appointment.contact_id, assigned_to: appointment.assigned_to, notes: appointment.notes, outcome: appointment.outcome,
+          status: "scheduled", reminder_minutes: appointment.reminder_minutes === 60 ? 60 : appointment.reminder_minutes === 1440 ? 1440 : null,
+        } });
       }
 
       toast.success(`Event rescheduled to ${format(newDate, "MMM d, yyyy 'at' h:mm a")}`);
       setRescheduleEvent(null);
       // Invalidate calendar queries to re-fetch
-      window.dispatchEvent(new Event("focus")); // triggers refetch
+      void queryClient.invalidateQueries({ queryKey: ["calendar-events"] });
     } catch (err: any) {
       toast.error("Failed to reschedule", { description: err?.message || "Please try again" });
     } finally {
       setRescheduling(false);
     }
-  }, [rescheduleEvent, rescheduleDate, rescheduleHour, rescheduleMinute, rescheduleAmPm]);
+  }, [rescheduleEvent, rescheduleDate, rescheduleHour, rescheduleMinute, rescheduleAmPm, appointmentsQuery.data, saveAppointment, queryClient]);
 
   const { data: fetchedEvents = [] } = useCalendarEvents(currentDate);
 
@@ -428,6 +436,8 @@ export default function Calendar() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <Button size="sm" onClick={() => setNewAppointment(true)}>New Appointment</Button>
+            {newAppointment && <AppointmentEditor onClose={() => setNewAppointment(false)} />}
             {searchOpen ? (
               <div className="flex items-center gap-1">
                 <Input

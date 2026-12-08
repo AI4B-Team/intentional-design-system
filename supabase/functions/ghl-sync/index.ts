@@ -408,6 +408,12 @@ Deno.serve(async (req) => {
         }
 
         const property = appointment.properties;
+        if (!property) {
+          return new Response(JSON.stringify({ error: "GHL appointment sync requires a linked property" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
         const propertyInWorkspace = orgId
           ? property.organization_id === orgId ||
             (property.organization_id === null && property.user_id === userId)

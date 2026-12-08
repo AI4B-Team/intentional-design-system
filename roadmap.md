@@ -1,10 +1,10 @@
 # Roadmap
 
 ## Appointments Draft
-- [ ] Preserve appointment rows; enforce active workspace membership and same-workspace links
-- [ ] Shared appointment query/mutations, real page controls, Calendar and record integration
-- [ ] Verify reminder delivery configuration; implement honest reminders
-- [ ] Helper tests, lint, and signed-in CRUD/calendar/link/isolation checks
+- [x] Preserve appointment rows; enforce active workspace membership and same-workspace links
+- [x] Shared appointment query/mutations, real page controls, Calendar and record integration
+- [x] Verify reminder delivery configuration; implement honest in-app reminders (external sender configuration unavailable)
+- [x] Helper tests, lint, and signed-in CRUD/calendar/link/isolation checks
 
 - [x] Final e-sign audit: organization cascade deletion, regression tests, 19 live signing/routing/template/terminal/reminder checks, and production handoff
 - [ ] Final release verification: exact standalone frontend typecheck/build, delivered email, hourly HTTP cron, and post-publish signing — blocked by environment restrictions / production configuration; see docs/esign-final-audit.md

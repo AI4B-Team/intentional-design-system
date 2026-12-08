@@ -23,6 +23,10 @@ import type { CalendarEvent } from "./types";
 import { PrepWithAIDialog } from "./PrepWithAIDialog";
 
 function navigateToEvent(navigate: ReturnType<typeof useNavigate>, event: CalendarEvent) {
+  if (event.meta?.appointment) {
+    navigate(`/appointments?appointment=${event.id}`);
+    return;
+  }
   if (event.type === "followup" || event.isOverdue) {
     const params = new URLSearchParams();
     if (event.contactName) params.set("contact", event.contactName);

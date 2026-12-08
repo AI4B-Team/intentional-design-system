@@ -1,3 +1,4 @@
+import { LinkedAppointments } from "@/components/appointments/LinkedAppointments";
 import React, { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/layout";
@@ -318,6 +319,7 @@ export default function DealSourceDetail() {
 
           <Card variant="default" padding="none" className="mt-lg">
             <TabsContent value="overview" className="mt-0">
+              <LinkedAppointments contactId={source.id} />
               <DealSourceOverviewTab source={source} />
             </TabsContent>
             {source.type === "lender" && (

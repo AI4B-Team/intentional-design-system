@@ -19,3 +19,5 @@
 - Document folders are DB rows; Properties, Proof Of Funds and Signed Contracts are virtual views (property folders are created lazily by RPC, signed contracts stream through esign-manage) to avoid copying files.
 - Folder deletion goes through `document_delete_folder`, and FKs from files/sub-folders are RESTRICT, so a delete can never silently drop files.
 - File deletion removes the storage object before the row so no row points at a missing file.
+- Appointments, Calendar, and linked records share useAppointments queries and validated saves; workspace membership and same-workspace link checks are enforced in the database to prevent cross-workspace scheduling.
+- Appointment reminders use an atomic assigned-user notification operation and record actual delivery; external channels stay disabled until a working sender is configured.
