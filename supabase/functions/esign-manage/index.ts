@@ -8,16 +8,23 @@ import {
   logEvent,
   notifySenderAndRecipients,
   organizationName,
+  rotateRecipientToken,
+  assertRecipientsTurn,
   SIGNED_URL_SECONDS,
 } from "../_shared/esign-core.ts";
-import { errorResponse, esignCorsHeaders, EsignError, jsonResponse } from "../_shared/esign-http.ts";
+import { appOrigin, errorResponse, esignCorsHeaders, EsignError, jsonResponse } from "../_shared/esign-http.ts";
+import { saveDraft, saveTemplateFromEnvelope } from "../_shared/esign-draft.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: esignCorsHeaders });
   if (req.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
   try {
-    const body = await req.json() as { action?: string; envelope_id?: string; organization_id?: string; reason?: string; document?: string };
-    const { admin, organizationId } = await authenticateSender(req, body.organization_id);
+    const body = await req.json() as { action?: string; envelope_id?: string; organization_id?: string; reason?: string; document?: string; draft?: any; name?: string; description?: string; category?: string };
+    const { admin, organizationId, userId } = await authenticateSender(req, body.organization_id);
+    if (body.action === "save_draft") {
+      const envelopeId = await saveDraft(admin, userId, organizationId, body.draft);
+      return jsonResponse({ ok: true, envelope_id: envelopeId, status: "draft" });
+    }
     if (!body.envelope_id) throw new EsignError(400, "envelope_id_required");
     const { data: envelopeData, error: envelopeError } = await admin.from("esign_envelopes").select("*").eq("id", body.envelope_id).eq("organization_id", organizationId).maybeSingle();
     if (envelopeError || !envelopeData) throw new EsignError(404, "envelope_not_found");
@@ -25,6 +32,20 @@ Deno.serve(async (req) => {
     const { data: recipientData, error: recipientError } = await admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id).order("routing_order");
     if (recipientError) throw new EsignError(500, "recipients_load_failed");
     const recipients = (recipientData ?? []) as EsignRecipient[];
+
+    if (body.action === "save_template") {
+      const templateId = await saveTemplateFromEnvelope(admin, userId, organizationId, envelope.id, body.name ?? "", body.description ?? "", body.category ?? "other");
+      return jsonResponse({ ok: true, template_id: templateId });
+    }
+
+    if (body.action === "self_sign_link") {
+      if (envelope.created_by !== userId || envelope.self_sign_mode !== "manual") throw new EsignError(403, "self_sign_not_allowed");
+      const recipient = recipients.find((item) => item.is_sender);
+      if (!recipient) throw new EsignError(404, "sender_recipient_not_found");
+      assertRecipientsTurn(envelope, recipient, recipients);
+      const { token } = await rotateRecipientToken(admin, recipient, envelope);
+      return jsonResponse({ ok: true, signing_url: `${appOrigin(req)}/sign/${token}`, recipient_id: recipient.id });
+    }
 
     if (body.action === "resend" || body.action === "remind") {
       if (!["sent", "in_progress"].includes(envelope.status)) throw new EsignError(409, "envelope_not_active");

@@ -23,6 +23,7 @@ export interface EsignEnvelope {
   certificate_pdf_path: string | null;
   expires_at: string | null;
   reminder_frequency_days: number | null;
+  self_sign_mode: "none" | "auto" | "manual";
   last_reminder_at: string | null;
   sent_at: string | null;
 }
@@ -43,6 +44,9 @@ export interface EsignRecipient {
   signed_at: string | null;
   signer_ip: string | null;
   signer_user_agent: string | null;
+  is_sender: boolean;
+  view_count: number;
+  last_viewed_at: string | null;
 }
 
 export interface EsignField {

@@ -4081,6 +4081,7 @@ export type Database = {
           page_count: number
           property_id: string | null
           reminder_frequency_days: number | null
+          self_sign_mode: string
           sent_at: string | null
           signing_order: Database["public"]["Enums"]["esign_signing_order"]
           source_pdf_path: string
@@ -4105,6 +4106,7 @@ export type Database = {
           page_count: number
           property_id?: string | null
           reminder_frequency_days?: number | null
+          self_sign_mode?: string
           sent_at?: string | null
           signing_order?: Database["public"]["Enums"]["esign_signing_order"]
           source_pdf_path: string
@@ -4129,6 +4131,7 @@ export type Database = {
           page_count?: number
           property_id?: string | null
           reminder_frequency_days?: number | null
+          self_sign_mode?: string
           sent_at?: string | null
           signing_order?: Database["public"]["Enums"]["esign_signing_order"]
           source_pdf_path?: string
@@ -4293,6 +4296,8 @@ export type Database = {
           email: string
           envelope_id: string
           id: string
+          is_sender: boolean
+          last_viewed_at: string | null
           name: string
           organization_id: string
           role: Database["public"]["Enums"]["esign_recipient_role"]
@@ -4305,6 +4310,7 @@ export type Database = {
           status: Database["public"]["Enums"]["esign_recipient_status"]
           token_expires_at: string | null
           updated_at: string
+          view_count: number
           viewed_at: string | null
         }
         Insert: {
@@ -4316,6 +4322,8 @@ export type Database = {
           email: string
           envelope_id: string
           id?: string
+          is_sender?: boolean
+          last_viewed_at?: string | null
           name: string
           organization_id: string
           role?: Database["public"]["Enums"]["esign_recipient_role"]
@@ -4328,6 +4336,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["esign_recipient_status"]
           token_expires_at?: string | null
           updated_at?: string
+          view_count?: number
           viewed_at?: string | null
         }
         Update: {
@@ -4339,6 +4348,8 @@ export type Database = {
           email?: string
           envelope_id?: string
           id?: string
+          is_sender?: boolean
+          last_viewed_at?: string | null
           name?: string
           organization_id?: string
           role?: Database["public"]["Enums"]["esign_recipient_role"]
@@ -4351,6 +4362,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["esign_recipient_status"]
           token_expires_at?: string | null
           updated_at?: string
+          view_count?: number
           viewed_at?: string | null
         }
         Relationships: [
@@ -4416,6 +4428,41 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "esign_templates_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      esign_user_signatures: {
+        Row: {
+          initials_image_path: string | null
+          organization_id: string
+          signature_image_path: string
+          typed_name: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          initials_image_path?: string | null
+          organization_id: string
+          signature_image_path: string
+          typed_name?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          initials_image_path?: string | null
+          organization_id?: string
+          signature_image_path?: string
+          typed_name?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_user_signatures_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"

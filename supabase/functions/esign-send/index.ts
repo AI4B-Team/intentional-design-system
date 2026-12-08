@@ -9,8 +9,8 @@ import {
   ESIGN_BUCKET,
   logEvent,
   organizationName,
-  rotateRecipientToken,
 } from "../_shared/esign-core.ts";
+import { applySenderAutoSignature, completeEnvelope } from "../_shared/esign-self-sign.ts";
 import { errorResponse, esignCorsHeaders, EsignError, jsonResponse } from "../_shared/esign-http.ts";
 
 Deno.serve(async (req) => {
@@ -29,41 +29,86 @@ Deno.serve(async (req) => {
     const { data: pdfUrl, error: pdfError } = await admin.storage.from(ESIGN_BUCKET).createSignedUrl(envelope.source_pdf_path, 60);
     if (pdfError || !pdfUrl) throw new EsignError(400, "source_pdf_missing");
 
-    const [{ data: recipientData, error: recipientError }, { data: fieldData, error: fieldError }] = await Promise.all([
+    const [{ data: recipientData, error: recipientError }, { data: fieldData, error: fieldError }, { data: authUser }] = await Promise.all([
       admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id).order("routing_order"),
       admin.from("esign_fields").select("*").eq("envelope_id", envelope.id),
+      admin.auth.admin.getUserById(userId),
     ]);
     if (recipientError || fieldError) throw new EsignError(500, "envelope_load_failed");
-    const recipients = (recipientData ?? []) as EsignRecipient[];
-    const fields = (fieldData ?? []) as EsignField[];
-    const signers = recipients.filter((recipient) => recipient.role === "signer");
-    if (signers.length === 0) throw new EsignError(400, "signer_required");
-    const missingSignature = signers.find((signer) => !fields.some((field) => field.recipient_id === signer.id && field.type === "signature"));
+    let recipients = (recipientData ?? []) as EsignRecipient[];
+    let fields = (fieldData ?? []) as EsignField[];
+    const senderEmail = authUser?.user.email;
+    if (!senderEmail) throw new EsignError(400, "sender_email_required");
+    const senderName = String(authUser?.user.user_metadata?.full_name || senderEmail.split("@")[0]);
+    let senderRecipient = recipients.find((recipient) => recipient.is_sender);
+    if (recipients.filter((recipient) => recipient.is_sender).length > 1) throw new EsignError(400, "multiple_sender_recipients");
+
+    if (envelope.self_sign_mode === "none" && senderRecipient) throw new EsignError(400, "unexpected_sender_recipient");
+    if (envelope.self_sign_mode !== "none" && !senderRecipient) {
+      const routingOrder = envelope.self_sign_mode === "auto" ? 1 : Math.max(0, ...recipients.map((recipient) => recipient.routing_order)) + 1;
+      const { data, error } = await admin.from("esign_recipients").insert({
+        envelope_id: envelope.id,
+        organization_id: organizationId,
+        name: senderName,
+        email: senderEmail,
+        role: "signer",
+        routing_order: routingOrder,
+        is_sender: true,
+      }).select("*").single();
+      if (error || !data) throw new EsignError(500, "sender_recipient_create_failed", error?.message);
+      senderRecipient = data as EsignRecipient;
+      recipients.push(senderRecipient);
+    }
+    if (senderRecipient && senderRecipient.email.toLowerCase() !== senderEmail.toLowerCase()) {
+      throw new EsignError(403, "sender_recipient_email_mismatch");
+    }
+
+    const participants = recipients.filter((recipient) => recipient.role !== "cc");
+    if (participants.length === 0) throw new EsignError(400, "signer_required");
+    if (recipients.some((recipient) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient.email))) throw new EsignError(400, "invalid_recipient_email", "Every recipient needs a valid email before sending.");
+    const missingSignature = participants.find((participant) => !fields.some((field) => field.recipient_id === participant.id && field.type === "signature"));
     if (missingSignature) throw new EsignError(400, "signature_field_required", `${missingSignature.email} needs a signature field`);
     if (envelope.expires_at && new Date(envelope.expires_at).getTime() <= Date.now()) throw new EsignError(400, "envelope_expired");
 
-    const current = currentRoutingGroup(recipients, envelope.signing_order);
-    const currentIds = new Set(current.map((recipient) => recipient.id));
-    for (const recipient of recipients.filter((item) => item.role !== "cc" && !currentIds.has(item.id))) {
-      await rotateRecipientToken(admin, recipient, envelope);
+    if (envelope.self_sign_mode === "auto" && senderRecipient) {
+      await applySenderAutoSignature({
+        admin,
+        req,
+        envelope,
+        recipient: senderRecipient,
+        fields: fields.filter((field) => field.recipient_id === senderRecipient!.id),
+        userId,
+        fallbackName: senderName,
+      });
+      recipients = recipients.map((recipient) => recipient.id === senderRecipient!.id ? { ...recipient, status: "signed" } : recipient);
+      fields = fields.map((field) => field.recipient_id === senderRecipient!.id ? { ...field, filled_at: new Date().toISOString() } : field);
     }
+
+    const current = currentRoutingGroup(recipients, envelope.signing_order);
     const sentAt = new Date().toISOString();
-    const { error: updateError } = await admin.from("esign_envelopes").update({ status: "sent", sent_at: sentAt }).eq("id", envelope.id);
+    const nextStatus = current.length > 0 ? "sent" : "in_progress";
+    const { error: updateError } = await admin.from("esign_envelopes").update({ status: nextStatus, sent_at: sentAt }).eq("id", envelope.id);
     if (updateError) throw new EsignError(500, "envelope_update_failed", updateError.message);
-    const dispatch = await dispatchRoutingGroup({
+    const sentEnvelope = { ...envelope, status: nextStatus, sent_at: sentAt } as EsignEnvelope;
+    const dispatch = current.length > 0 ? await dispatchRoutingGroup({
       admin,
       req,
-      envelope: { ...envelope, status: "sent", sent_at: sentAt },
+      envelope: sentEnvelope,
       recipients: current,
       orgName: await organizationName(admin, organizationId),
       kind: "send",
-    });
+    }) : { links: [], emailNotConfigured: false, emailResults: [] };
     await logEvent(admin, {
       envelopeId: envelope.id,
       eventType: "sent",
-      actorEmail: null,
-      metadata: { sender_user_id: userId, signing_order: envelope.signing_order },
+      actorEmail: senderEmail,
+      metadata: { sender_user_id: userId, signing_order: envelope.signing_order, self_sign_mode: envelope.self_sign_mode },
     });
+
+    if (current.length === 0) {
+      const completion = await completeEnvelope(admin, envelope.id);
+      return jsonResponse({ ok: true, envelope_id: envelope.id, status: "completed", signing_links: [], email_not_configured: completion.email_not_configured ?? false });
+    }
     return jsonResponse({
       ok: true,
       envelope_id: envelope.id,

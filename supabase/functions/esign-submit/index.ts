@@ -12,6 +12,7 @@ import {
   requestAudit,
 } from "../_shared/esign-core.ts";
 import { prepareFieldValues } from "../_shared/esign-fields.ts";
+import { completeEnvelope } from "../_shared/esign-self-sign.ts";
 import { errorResponse, esignCorsHeaders, EsignError, jsonResponse } from "../_shared/esign-http.ts";
 
 Deno.serve(async (req) => {
@@ -69,16 +70,7 @@ Deno.serve(async (req) => {
     const refreshed = (refreshedData ?? []) as EsignRecipient[];
     const remaining = refreshed.filter((item) => item.role !== "cc" && item.status !== "signed");
     if (remaining.length === 0) {
-      const url = Deno.env.get("SUPABASE_URL");
-      const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-      if (!url || !serviceKey) throw new EsignError(500, "server_not_configured");
-      const response = await fetch(`${url}/functions/v1/esign-complete`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ envelope_id: envelope.id }),
-      });
-      const completion = await response.json() as { error?: string; email_not_configured?: boolean };
-      if (!response.ok) throw new EsignError(500, "completion_failed", completion.error);
+      const completion = await completeEnvelope(admin, envelope.id);
       return jsonResponse({ ok: true, status: "completed", email_not_configured: completion.email_not_configured ?? false });
     }
 

@@ -31,19 +31,31 @@ Deno.serve(async (req) => {
     ]);
     if (ownError || displayError || pdfError || !pdf) throw new EsignError(500, "signing_session_load_failed");
 
-    const firstView = !recipient.viewed_at;
-    const viewedAt = recipient.viewed_at ?? new Date().toISOString();
-    const { error: viewError } = await admin.from("esign_recipients").update({ status: "viewed", viewed_at: viewedAt }).eq("id", recipient.id);
-    if (viewError) throw new EsignError(500, "view_update_failed");
-    const audit = requestAudit(req);
-    await logEvent(admin, {
-      envelopeId: envelope.id,
-      recipientId: recipient.id,
-      eventType: "viewed",
-      actorEmail: recipient.email,
-      ...audit,
-      metadata: { first_view: firstView },
-    });
+    const now = new Date().toISOString();
+    const { data: recentView } = await admin.from("esign_events").select("id, created_at")
+      .eq("envelope_id", envelope.id).eq("recipient_id", recipient.id).eq("event_type", "viewed")
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const isDuplicateReload = recentView?.created_at && Date.now() - new Date(recentView.created_at).getTime() < 30_000;
+    if (!isDuplicateReload) {
+      const firstView = !recipient.viewed_at;
+      const { error: viewError } = await admin.from("esign_recipients").update({
+        status: "viewed",
+        viewed_at: recipient.viewed_at ?? now,
+        last_viewed_at: now,
+        view_count: (recipient.view_count ?? 0) + 1,
+      }).eq("id", recipient.id);
+      if (viewError) throw new EsignError(500, "view_update_failed");
+      const audit = requestAudit(req);
+      await logEvent(admin, {
+        envelopeId: envelope.id,
+        recipientId: recipient.id,
+        eventType: "viewed",
+        actorEmail: recipient.email,
+        ...audit,
+        metadata: { first_view: firstView },
+      });
+      await admin.from("esign_envelopes").update({ status: "in_progress" }).eq("id", envelope.id).eq("status", "sent");
+    }
 
     const recipientNames = new Map(((recipientData ?? []) as EsignRecipient[]).map((item) => [item.id, { name: item.name, role: item.role }]));
     return jsonResponse({

@@ -133,8 +133,8 @@ function addCertificatePages(document: PDFDocument, input: CertificateInput, fon
   for (const recipient of input.recipients) {
     write(`${recipient.name} <${recipient.email}>`, { bold: true, size: 10 });
     write(`Role: ${recipient.role} | Routing order: ${recipient.routing_order} | Status: ${recipient.status}`);
-    write(`Sent (UTC): ${recipient.sent_at ?? "—"} | Viewed (UTC): ${recipient.viewed_at ?? "—"} | Signed (UTC): ${recipient.signed_at ?? "—"}`);
-    write(`Signer IP: ${recipient.signer_ip ?? "—"} | User agent: ${recipient.signer_user_agent ?? "—"}`, { gap: 8 });
+    write(`Sent (UTC): ${recipient.sent_at ?? "—"} | First viewed (UTC): ${recipient.viewed_at ?? "—"} | Last viewed (UTC): ${recipient.last_viewed_at ?? "—"} | Signed (UTC): ${recipient.signed_at ?? "—"}`);
+    write(`Document opens: ${recipient.view_count ?? 0} | Signer IP: ${recipient.signer_ip ?? "—"} | User agent: ${recipient.signer_user_agent ?? "—"}`, { gap: 8 });
   }
   write("AUDIT EVENT LOG", { bold: true, size: 12, gap: 5 });
   for (const event of input.events) {

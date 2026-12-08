@@ -183,7 +183,7 @@ export function SigningView({
                   <CheckCircle className="h-4 w-4 text-success flex-shrink-0" />
                 ) : sf.field.type === "signature" ? (
                   <PenTool className="h-4 w-4 text-brand flex-shrink-0" />
-                ) : sf.field.type === "date" ? (
+                ) : sf.field.type === "date_signed" ? (
                   <Calendar className="h-4 w-4 text-amber-600 flex-shrink-0" />
                 ) : (
                   <User className="h-4 w-4 text-muted-foreground flex-shrink-0" />
