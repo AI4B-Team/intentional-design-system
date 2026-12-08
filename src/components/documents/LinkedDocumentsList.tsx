@@ -24,7 +24,7 @@ export function LinkedDocumentsList({ propertyId, dealSourceId }: { propertyId?:
         <Button asChild variant="outline" size="sm"><Link to={href}><FolderOpen className="h-4 w-4" />Open In Documents</Link></Button>
       </div>
       {organization && (
-        <UploadZone compact organizationId={organization.id} folderId={rootFolder?.id ?? null} propertyId={propertyId ?? null}
+        <UploadZone compact organizationId={organization.id} folderId={rootFolder?.id ?? null} propertyId={propertyId ?? null} dealSourceId={dealSourceId ?? null}
           onUploaded={() => { void m.invalidate(); void refetch(); }} />
       )}
       {isLoading ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading Documents" /></div>

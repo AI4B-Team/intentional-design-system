@@ -8,8 +8,8 @@ import { uploadDocument } from "@/hooks/useDocuments";
 
 interface Item { key: string; name: string; pct: number; status: "uploading" | "done" | "error"; error?: string }
 
-export function UploadZone({ organizationId, folderId, propertyId, onUploaded, compact }: {
-  organizationId: string; folderId: string | null; propertyId?: string | null; onUploaded: () => void; compact?: boolean;
+export function UploadZone({ organizationId, folderId, propertyId, dealSourceId, onUploaded, compact }: {
+  organizationId: string; folderId: string | null; propertyId?: string | null; dealSourceId?: string | null; onUploaded: () => void; compact?: boolean;
 }) {
   const [items, setItems] = React.useState<Item[]>([]);
   const [dragging, setDragging] = React.useState(false);
@@ -22,7 +22,7 @@ export function UploadZone({ organizationId, folderId, propertyId, onUploaded, c
     let any = false;
     await Promise.all(batch.filter((b) => b.check.ok).map(async ({ f, key }) => {
       try {
-        await uploadDocument({ organizationId, file: f, folderId, propertyId, onProgress: (pct) => patch(key, { pct }) });
+        await uploadDocument({ organizationId, file: f, folderId, propertyId, dealSourceId, onProgress: (pct) => patch(key, { pct }) });
         patch(key, { pct: 100, status: "done" }); any = true;
       } catch (e) { patch(key, { status: "error", error: friendlyDocumentError(e) }); }
     }));

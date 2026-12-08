@@ -1,6 +1,5 @@
 import * as React from "react";
 import { Edit, FileText } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 interface PendingTemplate {
@@ -9,7 +8,7 @@ interface PendingTemplate {
   addedAt: string;
 }
 
-export function PendingCustomizationBanner() {
+export function PendingCustomizationBanner({ onOpenTemplates }: { onOpenTemplates: () => void }) {
   const [items, setItems] = React.useState<PendingTemplate[]>([]);
 
   React.useEffect(() => {
@@ -67,7 +66,7 @@ export function PendingCustomizationBanner() {
               variant="ghost"
               size="sm"
               className="h-6 px-2 text-xs"
-              onClick={() => toast.info("Open Templates Folder To Edit", { description: t.label })}
+              onClick={onOpenTemplates}
             >
               Edit
             </Button>

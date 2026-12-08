@@ -43,6 +43,12 @@ export default function Documents() {
     return n;
   }, { replace: "q" in patch });
   const openFolder = (id: string | null) => setParam({ folder: id });
+  const openTemplates = async () => {
+    const t = allFolders.find((f) => f.parent_id === null && !f.property_id && f.name.toLowerCase() === "templates");
+    if (t) return openFolder(t.id);
+    try { await m.createFolder.mutateAsync({ name: "Templates", parentId: null }); const { data } = await supabase.from("document_folders").select("id").eq("organization_id", organization!.id).is("parent_id", null).eq("name", "Templates").maybeSingle(); if (data) openFolder(data.id); }
+    catch (e) { toast.error("Couldn't Open Templates", { description: friendlyDocumentError(e) }); }
+  };
 
   const folders = useDocumentFolders();
   const stats = useFolderStats();
@@ -170,7 +176,7 @@ export default function Documents() {
 
   return (
     <PageLayout>
-      {!current && <PendingCustomizationBanner />}
+      {!current && <PendingCustomizationBanner onOpenTemplates={openTemplates} />}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-3 min-w-0">
           {current && <Button variant="ghost" size="icon" onClick={goBack} className="h-9 w-9" aria-label="Back"><ArrowLeft className="h-5 w-5" /></Button>}

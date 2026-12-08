@@ -60,7 +60,7 @@ export function useFileActions(folders: FolderRow[]) {
         onSubmit={async (v) => { await m.updateDocument.mutateAsync({ id: link!.id, patch: { property_id: v.property, deal_source_id: v.contact, tags: parseTags(tagText) } }); toast.success("Links Saved"); }} />
       <ConfirmDialog open={!!del} title="Delete File?" destructive confirmLabel="Delete File" onClose={() => setDel(null)}
         description={<>“{del?.name}” Will Be Permanently Removed. This Can't Be Undone.</>}
-        onConfirm={async () => { await m.deleteDocument.mutateAsync(del!); toast.success("File Deleted"); }} />
+        onConfirm={async () => { try { await m.deleteDocument.mutateAsync(del!); } catch (e) { toast.error("Delete Failed", { description: friendlyDocumentError(e) }); throw e; } toast.success("File Deleted"); }} />
     </>
   );
 
