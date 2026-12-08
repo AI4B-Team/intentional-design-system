@@ -235,13 +235,28 @@ export function SaveSearchDialog({
     }
   };
 
-  const handleStartCampaign = () => {
-    // In production, this would create a campaign via API
-    toast.success("Campaign created! Sending offers to matching properties...", {
-      description: `${resultCount} properties will receive ${sendEmail ? "email" : ""}${sendEmail && sendSms ? " & " : ""}${sendSms ? "SMS" : ""} offers.`,
+  const handleStartCampaign = async () => {
+    if (!user) {
+      toast.error("Please sign in to create a campaign");
+      return;
+    }
+    const channels = [sendEmail && "email", sendSms && "sms"].filter(Boolean) as string[];
+    // Saved as a draft batch: offers are not sent automatically from a saved search yet.
+    const { error } = await supabase.from("offer_batches").insert({
+      user_id: user.id,
+      organization_id: getActiveOrganizationId(),
+      name: `${searchName.trim() || "Saved search"} campaign`,
+      status: "draft",
+      total_properties: resultCount,
+      delivery_channels: channels.length ? channels : ["email"],
     });
-    
-    // Navigate to campaigns page
+    if (error) {
+      toast.error("Could not create campaign", { description: error.message });
+      return;
+    }
+    toast.success("Campaign saved as draft", {
+      description: "No offers have been sent yet. Review it on the Campaigns page.",
+    });
     navigate("/campaigns");
     onOpenChange(false);
     resetState();

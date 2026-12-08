@@ -107,7 +107,7 @@ export interface TransactionData {
 interface TransactionRoadmapContentProps {
   propertyAddress: string;
   propertyPrice: number;
-  onSave?: (data: TransactionData) => void;
+  onSave?: (data: TransactionData) => Promise<void> | void;
   initialData?: Partial<TransactionData>;
 }
 
@@ -200,20 +200,26 @@ export function TransactionRoadmapContent({
     data.strategyPhaseRefinance || data.strategyPhaseRepeat
   );
 
-  const handleAdvance = () => {
+  const handleAdvance = async () => {
     if (currentMilestone < 5) {
       setCurrentMilestone(prev => prev + 1);
       updateData({ currentMilestone: currentMilestone + 1 });
-      toast.success(`Milestone ${currentMilestone} completed!`);
     } else {
-      toast.success('All milestones completed! 🎉');
-      onSave?.(data);
+      if (onSave) {
+        await onSave(data);
+        toast.success('All milestones completed! 🎉');
+      }
     }
   };
 
-  const handleSave = () => {
-    onSave?.(data);
-    toast.success('Progress saved');
+  const handleSave = async () => {
+    if (!onSave) return;
+    try {
+      await onSave(data);
+      toast.success('Progress saved');
+    } catch (e) {
+      toast.error('Could not save progress', { description: (e as Error).message });
+    }
   };
 
   const getMilestoneIcon = (status: Milestone['status']) => {

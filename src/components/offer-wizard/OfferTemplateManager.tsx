@@ -23,6 +23,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
+import { useOrganization } from "@/contexts/OrganizationContext";
 
 export interface SavedOfferTemplate {
   id: string;
@@ -46,9 +50,9 @@ interface OfferTemplateManagerProps {
   currentConfig: SavedOfferTemplate["config"];
   savedTemplates: SavedOfferTemplate[];
   onLoadTemplate: (template: SavedOfferTemplate) => void;
-  onSaveTemplate: (template: Omit<SavedOfferTemplate, "id" | "createdAt">) => void;
-  onDeleteTemplate: (id: string) => void;
-  onSetDefault: (id: string) => void;
+  onSaveTemplate: (template: Omit<SavedOfferTemplate, "id" | "createdAt">) => Promise<void> | void;
+  onDeleteTemplate: (id: string) => Promise<void> | void;
+  onSetDefault: (id: string) => Promise<void> | void;
 }
 
 export function OfferTemplateManager({
@@ -65,18 +69,23 @@ export function OfferTemplateManager({
   const [newTemplateDescription, setNewTemplateDescription] = useState("");
   const [setAsDefault, setSetAsDefault] = useState(false);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!newTemplateName.trim()) {
       toast.error("Please enter a template name");
       return;
     }
 
-    onSaveTemplate({
-      name: newTemplateName,
-      description: newTemplateDescription,
-      isDefault: setAsDefault,
-      config: currentConfig,
-    });
+    try {
+      await onSaveTemplate({
+        name: newTemplateName,
+        description: newTemplateDescription,
+        isDefault: setAsDefault,
+        config: currentConfig,
+      });
+    } catch (e) {
+      toast.error("Could not save template", { description: (e as Error).message });
+      return;
+    }
 
     toast.success("Template saved!", {
       description: setAsDefault ? "Set as your default template" : undefined,
@@ -205,7 +214,7 @@ export function OfferTemplateManager({
                             className="h-7 w-7"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onSetDefault(template.id);
+                              Promise.resolve(onSetDefault(template.id)).catch((err) => toast.error("Could not set default", { description: err.message }));
                             }}
                           >
                             <Star className="h-3.5 w-3.5" />
@@ -217,7 +226,7 @@ export function OfferTemplateManager({
                           className="h-7 w-7 text-destructive hover:text-destructive"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onDeleteTemplate(template.id);
+                            Promise.resolve(onDeleteTemplate(template.id)).catch((err) => toast.error("Could not delete template", { description: err.message }));
                           }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -294,51 +303,76 @@ export function OfferTemplateManager({
   );
 }
 
-// Hook for managing templates with localStorage
+// Wizard presets are stored as offer_templates rows whose terms hold { wizard_config }.
+type TemplateRow = { id: string; name: string; description: string | null; is_default: boolean | null; created_at: string; updated_at: string; terms: any };
+
+const toSaved = (r: TemplateRow): SavedOfferTemplate => ({
+  id: r.id,
+  name: r.name,
+  description: r.description ?? undefined,
+  isDefault: !!r.is_default,
+  createdAt: r.created_at,
+  config: r.terms?.wizard_config,
+});
+
 export function useOfferTemplates() {
-  const STORAGE_KEY = "offer_templates";
+  const { user } = useAuth();
+  const { organization } = useOrganization();
+  const qc = useQueryClient();
+  const key = ["offer-wizard-templates", organization?.id];
 
-  const getTemplates = (): SavedOfferTemplate[] => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
+  const { data: templates = [] } = useQuery({
+    queryKey: key,
+    enabled: !!user && !!organization,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("offer_templates")
+        .select("id, name, description, is_default, created_at, updated_at, terms")
+        .eq("organization_id", organization!.id)
+        .eq("is_active", true)
+        .not("terms->wizard_config", "is", null)
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      return (data as TemplateRow[]).map(toSaved);
+    },
+  });
+
+  const refresh = () => qc.invalidateQueries({ queryKey: key });
+
+  const clearDefaults = async () => {
+    const ids = templates.filter((t) => t.isDefault).map((t) => t.id);
+    if (!ids.length) return;
+    const { error } = await supabase.from("offer_templates").update({ is_default: false }).in("id", ids);
+    if (error) throw error;
   };
 
-  const [templates, setTemplates] = useState<SavedOfferTemplate[]>(getTemplates);
-
-  const saveTemplate = (template: Omit<SavedOfferTemplate, "id" | "createdAt">) => {
-    const newTemplate: SavedOfferTemplate = {
-      ...template,
-      id: Date.now().toString(),
-      createdAt: new Date().toISOString(),
-    };
-
-    // If setting as default, unset other defaults
-    let updatedTemplates = template.isDefault
-      ? templates.map((t) => ({ ...t, isDefault: false }))
-      : [...templates];
-
-    updatedTemplates = [...updatedTemplates, newTemplate];
-    setTemplates(updatedTemplates);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedTemplates));
+  const saveTemplate = async (template: Omit<SavedOfferTemplate, "id" | "createdAt">) => {
+    if (!user || !organization) throw new Error("Sign in to a workspace first");
+    if (template.isDefault) await clearDefaults();
+    const { error } = await supabase.from("offer_templates").insert({
+      user_id: user.id,
+      organization_id: organization.id,
+      name: template.name,
+      description: template.description || null,
+      offer_type: template.config.selectedTemplate || "cash",
+      is_default: template.isDefault,
+      terms: { wizard_config: template.config },
+    });
+    if (error) throw error;
+    await refresh();
   };
 
-  const deleteTemplate = (id: string) => {
-    const updated = templates.filter((t) => t.id !== id);
-    setTemplates(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  const deleteTemplate = async (id: string) => {
+    const { error } = await supabase.from("offer_templates").delete().eq("id", id);
+    if (error) throw error;
+    await refresh();
   };
 
-  const setDefault = (id: string) => {
-    const updated = templates.map((t) => ({
-      ...t,
-      isDefault: t.id === id,
-    }));
-    setTemplates(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  const setDefault = async (id: string) => {
+    await clearDefaults();
+    const { error } = await supabase.from("offer_templates").update({ is_default: true }).eq("id", id);
+    if (error) throw error;
+    await refresh();
   };
 
   const getDefaultTemplate = () => templates.find((t) => t.isDefault);

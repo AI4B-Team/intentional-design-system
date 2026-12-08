@@ -82,11 +82,8 @@ export function TCStakeholders({
     services: stakeholders.filter(s => ["title_company", "lender", "inspector", "appraiser", "insurance", "attorney"].includes(s.type)),
   };
 
-  const handleSendMessage = (stakeholder: Stakeholder) => {
-    toast.success(`Message draft created for ${stakeholder.name}`, {
-      description: "Check your Inbox to send"
-    });
-  };
+  // Emailing stakeholders from here is not wired to a sender yet (button is disabled "Coming soon").
+  const handleSendMessage = (_stakeholder: Stakeholder) => {};
 
   return (
     <Card className={cn("p-4", className)}>
@@ -205,7 +202,8 @@ function StakeholderCard({ stakeholder, onUpdate, onSendMessage }: StakeholderCa
               variant="ghost"
               size="sm"
               className="h-7 px-2 gap-1 text-xs"
-              onClick={() => onSendMessage(stakeholder)}
+              disabled
+              title="Coming soon"
             >
               <Mail className="h-3 w-3" />
               Email

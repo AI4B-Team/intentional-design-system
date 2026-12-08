@@ -48,6 +48,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { getActiveOrganizationId } from "@/lib/activeOrganization";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import type { MarketplaceDeal } from "@/hooks/useMarketplaceDeals";
@@ -199,22 +201,28 @@ export function MakeOfferWizard({ open, onOpenChange, deal }: MakeOfferWizardPro
     setIsSubmitting(true);
 
     try {
-      // Simulate campaign creation
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) throw new Error("Please sign in first");
+      const channels = [emailEnabled && "email", smsEnabled && "sms"].filter(Boolean) as string[];
+      const scheduledFor = scheduleType === "scheduled" ? new Date(`${scheduledDate}T${scheduledTime}`).toISOString() : null;
+      // Sending is not automated from this wizard yet, so the campaign is stored as draft/scheduled only.
+      const { error } = await supabase.from("offer_batches").insert({
+        user_id: auth.user.id,
+        organization_id: getActiveOrganizationId(),
+        name: `Offer: ${deal.address}`,
+        status: scheduleType === "scheduled" ? "scheduled" : "draft",
+        scheduled_for: scheduledFor,
+        offer_percentage: offerPercentage,
+        total_properties: 1,
+        delivery_channels: channels.length ? channels : ["email"],
+        daily_limit: scheduleType === "drip" ? dripBatchSize : undefined,
+      });
+      if (error) throw error;
 
-      if (scheduleType === "draft") {
-        toast.success("Campaign saved as draft");
-        onOpenChange(false);
-      } else {
-        toast.success("Offer campaign created successfully!", {
-          description: "Transaction Roadmap has been initiated",
-        });
-        
-        onOpenChange(false);
-        
-        // Navigate to Transaction Roadmap
-        navigate(`/marketplace/deal/${deal.id}/roadmap`);
-      }
+      toast.success(scheduleType === "scheduled" ? "Offer campaign scheduled" : "Offer campaign saved as draft", {
+        description: "No offer has been sent yet.",
+      });
+      onOpenChange(false);
     } catch (error) {
       toast.error("Failed to create offer campaign");
     } finally {

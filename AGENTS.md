@@ -29,3 +29,6 @@
 - Deal tools (Marketplace, Buyers, Market Analyzer, Offers, Title) show only stored rows or provider results; unknown values render "—" and unsupported actions use `ComingSoon`, so nothing presents invented numbers as real.
 - Marketplace listings are org-scoped `dispo_deals` (active/under_contract/sold) via `useMarketplaceDeals`; ARV and buyer matches are computed only from real comps and buy boxes in `src/lib/dealMatching.ts`.
 - POF and title report files reuse the private `org-documents` bucket with `<org_id>/<uuid>/<name>` paths and 5-minute signed links; offer sends record `offer_deliveries` and go through `comms-send`.
+- The default POF is the valid proof_of_funds row with the latest updated_at ("Set default" touches updated_at), avoiding a schema change for a default flag.
+- Offer wizard presets are offer_templates rows with terms.wizard_config, replacing browser storage so templates persist per workspace.
+- Negotiation "best time to call" derives only from the property's answered calls (min 3), otherwise shows "Not enough data yet".

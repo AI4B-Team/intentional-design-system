@@ -30,8 +30,9 @@ const ZIPS = [
 
 const FLIP_DATA = ZIPS.map((z) => ({
   zip: z.zip, flips: z.flips,
-  avgProfit: Math.round(z.mp * 0.4 + Math.random() * 8000),
-  avgHold: Math.round(60 + Math.random() * 60),
+  // No sold-flip records with purchase/resale prices are stored, so profit and hold time are unknown.
+  avgProfit: null as number | null,
+  avgHold: null as number | null,
   ts: z.ts,
 }));
 
@@ -77,8 +78,8 @@ export function FlipTrackerView() {
     <div className="space-y-3.5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard label="Active Flips Detected" value={totalFlips} sub="Properties sold 2x in 12mo" icon={Repeat} color={COLORS.purple} />
-        <StatCard label="Avg Flip Profit" value={`$${Math.round(FLIP_DATA.reduce((s, f) => s + f.avgProfit, 0) / FLIP_DATA.length).toLocaleString()}`} sub="Estimated gross margin" icon={DollarSign} color={COLORS.primary} />
-        <StatCard label="Avg Hold Period" value={`${Math.round(FLIP_DATA.reduce((s, f) => s + f.avgHold, 0) / FLIP_DATA.length)} days`} sub="From purchase to resale" icon={Clock} color={COLORS.warning} />
+        <StatCard label="Avg Flip Profit" value="—" sub="Not enough sold-flip data" icon={DollarSign} color={COLORS.primary} />
+        <StatCard label="Avg Hold Period" value="—" sub="Not enough sold-flip data" icon={Clock} color={COLORS.warning} />
         <StatCard label="Flip-to-Sale Ratio" value={`${((totalFlips / (totalCash + totalRetail)) * 100).toFixed(1)}%`} sub="Of all transactions are flips" icon={Percent} color={COLORS.cyan} />
       </div>
 
@@ -104,19 +105,7 @@ export function FlipTrackerView() {
         <div className="bg-card border border-border rounded-xl p-4">
           <h3 className="text-sm font-bold text-foreground mb-0.5 capitalize">Estimated Flip Margins</h3>
           <p className="text-[11px] text-muted-foreground mb-3">Gross profit per flip by zip</p>
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={[...FLIP_DATA].sort((a, b) => b.avgProfit - a.avgProfit)}>
-              <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-              <XAxis dataKey="zip" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} />
-              <YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} tickFormatter={(v) => `$${(v / 1000).toFixed(0)}K`} />
-              <Tooltip content={<ChartTip />} />
-              <Bar dataKey="avgProfit" name="Avg Profit $" radius={[4, 4, 0, 0]}>
-                {[...FLIP_DATA].sort((a, b) => b.avgProfit - a.avgProfit).map((f, i) => (
-                  <Cell key={i} fill={i < 3 ? COLORS.primary : i < 5 ? COLORS.cyan : COLORS.accent} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+          <div className="h-[240px] flex items-center justify-center text-xs text-muted-foreground">No sold-flip records with purchase and resale prices yet.</div>
         </div>
       </div>
 
@@ -142,8 +131,8 @@ export function FlipTrackerView() {
                     <td className="px-2.5 py-2 font-bold text-emerald-500">{f.zip}</td>
                     <td className="px-2.5 py-2 text-muted-foreground">{z?.name}</td>
                     <td className="px-2.5 py-2 text-right font-semibold text-purple-500">{f.flips}</td>
-                    <td className="px-2.5 py-2 text-right font-semibold text-emerald-500">${f.avgProfit.toLocaleString()}</td>
-                    <td className={cn("px-2.5 py-2 text-right", f.avgHold < 90 ? "text-emerald-500" : "text-amber-500")}>{f.avgHold}d</td>
+                    <td className="px-2.5 py-2 text-right font-semibold text-emerald-500">{f.avgProfit == null ? "—" : `$${f.avgProfit.toLocaleString()}`}</td>
+                    <td className={cn("px-2.5 py-2 text-right", f.avgHold == null ? "text-muted-foreground" : f.avgHold < 90 ? "text-emerald-500" : "text-amber-500")}>{f.avgHold == null ? "—" : `${f.avgHold}d`}</td>
                     <td className="px-2.5 py-2 text-right">{pctOfSales}%</td>
                     <td className="px-2.5 py-2 text-right">
                       <span className={cn("px-2 py-0.5 rounded-full text-[11px] font-semibold",
