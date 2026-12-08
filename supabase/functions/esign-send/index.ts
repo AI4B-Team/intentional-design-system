@@ -37,9 +37,9 @@ Deno.serve(async (req) => {
     if (recipientError || fieldError) throw new EsignError(500, "envelope_load_failed");
     let recipients = (recipientData ?? []) as EsignRecipient[];
     let fields = (fieldData ?? []) as EsignField[];
-    const senderEmail = authUser?.user.email;
+    const senderEmail = authUser?.user?.email;
     if (!senderEmail) throw new EsignError(400, "sender_email_required");
-    const senderName = String(authUser?.user.user_metadata?.full_name || senderEmail.split("@")[0]);
+    const senderName = String(authUser?.user?.user_metadata?.full_name || senderEmail.split("@")[0]);
     let senderRecipient = recipients.find((recipient) => recipient.is_sender);
     if (recipients.filter((recipient) => recipient.is_sender).length > 1) throw new EsignError(400, "multiple_sender_recipients");
 
@@ -71,17 +71,18 @@ Deno.serve(async (req) => {
     if (envelope.expires_at && new Date(envelope.expires_at).getTime() <= Date.now()) throw new EsignError(400, "envelope_expired");
 
     if (envelope.self_sign_mode === "auto" && senderRecipient) {
+      const senderId = senderRecipient.id;
       await applySenderAutoSignature({
         admin,
         req,
         envelope,
         recipient: senderRecipient,
-        fields: fields.filter((field) => field.recipient_id === senderRecipient!.id),
+        fields: fields.filter((field) => field.recipient_id === senderId),
         userId,
         fallbackName: senderName,
       });
-      recipients = recipients.map((recipient) => recipient.id === senderRecipient!.id ? { ...recipient, status: "signed" } : recipient);
-      fields = fields.map((field) => field.recipient_id === senderRecipient!.id ? { ...field, filled_at: new Date().toISOString() } : field);
+      recipients = recipients.map((recipient) => recipient.id === senderId ? { ...recipient, status: "signed" } : recipient);
+      fields = fields.map((field) => field.recipient_id === senderId ? { ...field, filled_at: new Date().toISOString() } : field);
     }
 
     const current = currentRoutingGroup(recipients, envelope.signing_order);

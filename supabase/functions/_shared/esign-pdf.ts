@@ -18,8 +18,17 @@ async function downloadBytes(admin: AdminClient, path: string): Promise<Uint8Arr
   return new Uint8Array(await data.arrayBuffer());
 }
 
+export function pdfSafeText(value: string): string {
+  // Standard PDF fonts are WinAnsi. Escape unsupported code points losslessly
+  // so user-provided names, titles and device strings cannot abort completion.
+  return Array.from(value).map(char => {
+    const code = char.codePointAt(0) ?? 0;
+    return (code >= 32 && code <= 126) || (code >= 160 && code <= 255) ? char
+      : code === 10 || code === 13 || code === 9 ? " " : `\\u{${code.toString(16)}}`;
+  }).join("");
+}
 function fitText(value: string, maxLength: number): string {
-  return value.replace(/[\r\n\t]+/g, " ").slice(0, maxLength);
+  return pdfSafeText(value).slice(0, maxLength);
 }
 
 async function flattenField(admin: AdminClient, document: PDFDocument, field: EsignField, font: PDFFont) {
@@ -112,7 +121,7 @@ function addCertificatePages(document: PDFDocument, input: CertificateInput, fon
   const write = (value: string, options: { bold?: boolean; size?: number; gap?: number } = {}) => {
     const size = options.size ?? 9;
     const selectedFont = options.bold ? bold : font;
-    const lines = wrappedLines(value, selectedFont, size, 540);
+    const lines = wrappedLines(pdfSafeText(value), selectedFont, size, 540);
     for (const line of lines) {
       if (y < 48) {
         page = document.addPage([612, 792]);

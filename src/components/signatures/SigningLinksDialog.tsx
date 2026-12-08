@@ -13,7 +13,7 @@ export function SigningLinksDialog({ links, open, onClose }: { links: SigningLin
     <DialogContent className="sm:max-w-[650px]">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2"><MailWarning className="h-5 w-5 text-warning" /> Share These Signing Links</DialogTitle>
-        <DialogDescription>Email delivery is not configured yet. The request was saved; copy each private link and send it manually. Configure RESEND_API_KEY and ESIGN_FROM_EMAIL to enable delivery.</DialogDescription>
+        <DialogDescription>Choose the recipient below and copy their private signing link. If email delivery is unavailable, share the link manually. Each fresh link replaces that recipient’s previous link.</DialogDescription>
       </DialogHeader>
       <div className="space-y-3 px-6 pb-6">
         {links.map((link) => <div key={link.recipient_id} className="rounded-lg border border-border-subtle p-3 space-y-2">

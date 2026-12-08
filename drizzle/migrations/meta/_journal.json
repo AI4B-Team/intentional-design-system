@@ -29,6 +29,20 @@
       "when": 1796706519700,
       "tag": "0003_extend_esign_self_signing_and_views",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796707522908,
+      "tag": "0004_esign_recipient_open_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796708029738,
+      "tag": "0005_esign_terminal_link_states",
+      "breakpoints": true
     }
   ]
 }

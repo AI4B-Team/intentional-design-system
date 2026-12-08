@@ -34,7 +34,7 @@ export const statusConfig: Record<SignatureStatus, { label: string; color: strin
   draft: { label: "Draft", color: "bg-muted text-muted-foreground", icon: FileText },
   pending: { label: "Out For Signature", color: "bg-warning/10 text-warning border-warning/20", icon: Clock },
   signed: { label: "Completed", color: "bg-success/10 text-success border-success/20", icon: CheckCircle },
-  declined: { label: "Action Required", color: "bg-destructive/10 text-destructive border-destructive/20", icon: XCircle },
+  declined: { label: "Declined", color: "bg-destructive/10 text-destructive border-destructive/20", icon: XCircle },
   expired: { label: "Expired", color: "bg-muted text-muted-foreground", icon: AlertCircle },
   voided: { label: "Voided", color: "bg-muted text-muted-foreground", icon: Ban },
 };

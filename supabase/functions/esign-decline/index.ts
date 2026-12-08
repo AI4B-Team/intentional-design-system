@@ -1,5 +1,5 @@
 import { adminClient, senderEmail } from "../_shared/esign-auth.ts";
-import { EsignRecipient, loadTokenContext, logEvent, notifySenderAndRecipients, requestAudit } from "../_shared/esign-core.ts";
+import { assertRecipientsTurn, EsignRecipient, loadTokenContext, logEvent, notifySenderAndRecipients, requestAudit } from "../_shared/esign-core.ts";
 import { errorResponse, esignCorsHeaders, EsignError, jsonResponse } from "../_shared/esign-http.ts";
 
 Deno.serve(async (req) => {
@@ -11,18 +11,19 @@ Deno.serve(async (req) => {
     if (!reason || reason.length > 2000) throw new EsignError(400, "decline_reason_required");
     const admin = adminClient();
     const { recipient, envelope } = await loadTokenContext(admin, body.token);
+    const { data: allRecipients, error: loadError } = await admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id);
+    if (loadError) throw new EsignError(500, "recipients_load_failed");
+    assertRecipientsTurn(envelope, recipient, (allRecipients ?? []) as EsignRecipient[]);
     const now = new Date().toISOString();
     const { error: recipientError } = await admin.from("esign_recipients").update({
       status: "declined",
       declined_at: now,
       decline_reason: reason,
-      access_token_hash: null,
-      token_expires_at: null,
     }).eq("id", recipient.id);
     if (recipientError) throw new EsignError(500, "recipient_update_failed");
     const { error: envelopeError } = await admin.from("esign_envelopes").update({ status: "declined" }).eq("id", envelope.id);
     if (envelopeError) throw new EsignError(500, "envelope_update_failed");
-    await admin.from("esign_recipients").update({ access_token_hash: null, token_expires_at: null }).eq("envelope_id", envelope.id);
+
     const audit = requestAudit(req);
     await logEvent(admin, { envelopeId: envelope.id, recipientId: recipient.id, eventType: "declined", actorEmail: recipient.email, ...audit, metadata: { reason } });
     const { data } = await admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id);

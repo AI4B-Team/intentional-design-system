@@ -1,5 +1,5 @@
 import { assertEquals, assertNotEquals, assertThrows } from "https://deno.land/std@0.208.0/assert/mod.ts";
-import { assertRecipientsTurn, currentRoutingGroup, generateAccessToken, sha256Hex } from "../_shared/esign-core.ts";
+import { assertRecipientsTurn, recipientDispatchState, currentRoutingGroup, generateAccessToken, sha256Hex } from "../_shared/esign-core.ts";
 import type { EsignRecipient } from "../_shared/esign-core.ts";
 
 const recipient = (id: string, order: number, status: EsignRecipient["status"] = "pending", role: EsignRecipient["role"] = "signer") => ({ id, routing_order: order, status, role }) as EsignRecipient;
@@ -40,4 +40,9 @@ Deno.test("signing sessions reject a future signer and all CC recipients", () =>
   const recipients = [recipient("current", 1), recipient("future", 2), recipient("copy", 1, "pending", "cc")];
   assertThrows(() => assertRecipientsTurn(envelope, recipients[1], recipients));
   assertThrows(() => assertRecipientsTurn(envelope, recipients[2], recipients));
+});
+
+Deno.test("resending a viewed request preserves its first sent time and viewed status", () => {
+  const viewed = { ...recipient("viewed", 1, "viewed"), viewed_at: "2026-12-08T05:21:00Z", sent_at: "2026-12-08T04:00:00Z" };
+  assertEquals(recipientDispatchState(viewed, "2026-12-08T06:00:00Z"), { status: "viewed", sent_at: "2026-12-08T04:00:00Z" });
 });

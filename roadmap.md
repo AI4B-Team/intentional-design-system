@@ -9,10 +9,11 @@
 - [x] Top menu buttons (Communications page): icons only, labels moved to tooltips; verified controls at desktop and phone sizes
 - [ ] Verify signed-in Transactions and Communications pages with real data — blocked by backend unavailability
 - [x] Phase 1 e-signatures: org-scoped tables, private storage, tokenized signing APIs, PDF completion, email fallback, hourly expiration, and verification
-- [ ] Schedule hourly HTTP reminder sender — blocked because create_http_schedule is unavailable; endpoint is deployed and hourly expiration is active
+- [ ] Schedule hourly HTTP reminder sender — blocked: secure managed-credential provisioning was refused (agent access to secrets is disabled); pg_cron/pg_net exist, expiration remains active
 - [ ] Configure RESEND_API_KEY and ESIGN_FROM_EMAIL for e-signature delivery — user action required; copyable signing links work meanwhile
 - [x] Phase 2 backend: multi-party routing, sender self-signing, saved signatures, and complete open logs
 - [x] Phase 2 sender UI: real envelopes, PDF field placement, recipient management, request actions, templates, and signature settings
 - [x] Verify Phase 2 with typecheck, focused tests, deployed edge-function checks, and signed-in browser flows
 - [x] Confirm pre-draft typecheck baseline; fix the old Vite plugin typing error and verify no regeneration-introduced errors
-- [ ] Phase 3: build the public /sign/:token recipient experience
+- [x] Phase 3: public signing, sender actions, completion and audit verification
+- [x] Phase 3: legacy cleanup and full-flow tests; reminder scheduling blocker tracked above

@@ -106,6 +106,7 @@ export async function saveDraft(admin: AdminClient, userId: string, organization
     if (error || !data) throw new EsignError(500, "draft_create_failed", error?.message);
     envelopeId = data.id;
   }
+  if (!envelopeId) throw new EsignError(500, "draft_create_failed");
   const { error: deleteError } = await admin.from("esign_recipients").delete().eq("envelope_id", envelopeId);
   if (deleteError) throw new EsignError(500, "draft_recipient_reset_failed", deleteError.message);
   if (value.recipients.length > 0) {

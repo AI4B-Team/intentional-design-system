@@ -10887,6 +10887,10 @@ export type Database = {
         Returns: string
       }
       process_esign_expirations: { Args: never; Returns: number }
+      record_esign_view: {
+        Args: { p_ip: string; p_recipient_id: string; p_user_agent: string }
+        Returns: undefined
+      }
       update_queue_stats: { Args: { p_queue_id: string }; Returns: undefined }
       upsert_contact_from_source: {
         Args: {

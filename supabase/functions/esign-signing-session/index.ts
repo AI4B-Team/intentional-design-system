@@ -31,31 +31,20 @@ Deno.serve(async (req) => {
     ]);
     if (ownError || displayError || pdfError || !pdf) throw new EsignError(500, "signing_session_load_failed");
 
-    const now = new Date().toISOString();
-    const { data: recentView } = await admin.from("esign_events").select("id, created_at")
-      .eq("envelope_id", envelope.id).eq("recipient_id", recipient.id).eq("event_type", "viewed")
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    const isDuplicateReload = recentView?.created_at && Date.now() - new Date(recentView.created_at).getTime() < 30_000;
-    if (!isDuplicateReload) {
-      const firstView = !recipient.viewed_at;
-      const { error: viewError } = await admin.from("esign_recipients").update({
-        status: "viewed",
-        viewed_at: recipient.viewed_at ?? now,
-        last_viewed_at: now,
-        view_count: (recipient.view_count ?? 0) + 1,
-      }).eq("id", recipient.id);
-      if (viewError) throw new EsignError(500, "view_update_failed");
-      const audit = requestAudit(req);
-      await logEvent(admin, {
-        envelopeId: envelope.id,
-        recipientId: recipient.id,
-        eventType: "viewed",
-        actorEmail: recipient.email,
-        ...audit,
-        metadata: { first_view: firstView },
-      });
-      await admin.from("esign_envelopes").update({ status: "in_progress" }).eq("id", envelope.id).eq("status", "sent");
-    }
+    const audit = requestAudit(req);
+    const { error: viewError } = await admin.rpc("record_esign_view", {
+      p_recipient_id: recipient.id, p_ip: audit.ip, p_user_agent: audit.userAgent,
+    });
+    if (viewError) throw new EsignError(500, "view_update_failed");
+    const visibleFields = await Promise.all((displayFields ?? []).map(async (field) => {
+      if ((field.type === "signature" || field.type === "initials") && field.value) {
+        assertOrgDocumentPath(field.value, envelope.organization_id);
+        const { data, error } = await admin.storage.from(ESIGN_BUCKET).createSignedUrl(field.value, SIGNED_URL_SECONDS);
+        if (error || !data) throw new EsignError(500, "signature_preview_failed");
+        return { ...field, value: null, image_url: data.signedUrl };
+      }
+      return field;
+    }));
 
     const recipientNames = new Map(((recipientData ?? []) as EsignRecipient[]).map((item) => [item.id, { name: item.name, role: item.role }]));
     return jsonResponse({
@@ -63,7 +52,7 @@ Deno.serve(async (req) => {
       organization_name: await organizationName(admin, envelope.organization_id),
       recipient: { id: recipient.id, name: recipient.name, email: recipient.email, role: recipient.role, routing_order: recipient.routing_order },
       fields: ownFields ?? [],
-      completed_fields: (displayFields ?? []).map((field) => ({ ...field, recipient: recipientNames.get(field.recipient_id) ?? null })),
+      completed_fields: visibleFields.map((field) => ({ ...field, recipient: recipientNames.get(field.recipient_id) ?? null })),
       pdf_url: pdf.signedUrl,
       pdf_url_expires_in: SIGNED_URL_SECONDS,
     });

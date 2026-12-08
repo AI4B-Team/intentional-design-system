@@ -24,7 +24,20 @@ Deno.serve(async (req) => {
     const body = await req.json() as { token?: string; consent?: boolean; values?: unknown; images?: unknown };
     if (body.consent !== true) throw new EsignError(400, "consent_required");
     const admin = adminClient();
-    const { recipient, envelope } = await loadTokenContext(admin, body.token);
+    let context;
+    try { context = await loadTokenContext(admin, body.token); }
+    catch (error) {
+      if (error instanceof EsignError && error.code === "recipient_signed" && typeof body.token === "string") {
+        const { sha256Hex } = await import("../_shared/esign-core.ts");
+        const { data: signed } = await admin.from("esign_recipients").select("envelope_id").eq("access_token_hash", await sha256Hex(body.token)).eq("status", "signed").maybeSingle();
+        if (signed) {
+          const { data: pending } = await admin.from("esign_recipients").select("id").eq("envelope_id", signed.envelope_id).neq("role", "cc").neq("status", "signed").limit(1);
+          if (pending?.length === 0) { const completion = await completeEnvelope(admin, signed.envelope_id); return jsonResponse({ ok: true, status: "completed", email_not_configured: completion.email_not_configured ?? false }); }
+        }
+      }
+      throw error;
+    }
+    const { recipient, envelope } = context;
     const { data: allRecipientData, error: allRecipientError } = await admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id);
     if (allRecipientError) throw new EsignError(500, "recipients_load_failed");
     assertRecipientsTurn(envelope, recipient, (allRecipientData ?? []) as EsignRecipient[]);
@@ -36,7 +49,8 @@ Deno.serve(async (req) => {
     let signatureImagePath: string | null = null;
 
     for (const item of prepared) {
-      const field = fields.find((candidate) => candidate.id === item.fieldId)!;
+      const field = fields.find((candidate) => candidate.id === item.fieldId);
+      if (!field) throw new EsignError(400, "unknown_field");
       let value = item.value;
       if (item.png) {
         const path = `${envelope.organization_id}/${envelope.id}/${recipient.id}/${field.id}.png`;
@@ -57,8 +71,6 @@ Deno.serve(async (req) => {
       signer_ip: audit.ip,
       signer_user_agent: audit.userAgent,
       signature_image_path: signatureImagePath,
-      access_token_hash: null,
-      token_expires_at: null,
     }).eq("id", recipient.id);
     if (recipientUpdateError) throw new EsignError(500, "recipient_update_failed", recipientUpdateError.message);
     await admin.from("esign_envelopes").update({ status: "in_progress" }).eq("id", envelope.id);

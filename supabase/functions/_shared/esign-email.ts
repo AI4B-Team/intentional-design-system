@@ -20,7 +20,7 @@ export async function sendEsignEmail(input: EmailInput): Promise<EmailResult> {
     ...(!from ? ["ESIGN_FROM_EMAIL"] : []),
   ];
   if (missing.length > 0) return { status: "not_configured", missing };
-  if (from!.length > 320 || /[\r\n]/.test(from!)) {
+  if (!from || from.length > 320 || /[\r\n]/.test(from)) {
     return { status: "failed", error: "ESIGN_FROM_EMAIL is invalid" };
   }
 

@@ -19,7 +19,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: esignCorsHeaders });
   if (req.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
   try {
-    const body = await req.json() as { action?: string; envelope_id?: string; organization_id?: string; reason?: string; document?: string; draft?: any; name?: string; description?: string; category?: string };
+    const body = await req.json() as { action?: string; envelope_id?: string; organization_id?: string; reason?: string; document?: string; draft?: any; name?: string; description?: string; category?: string; recipient_id?: string };
     const { admin, organizationId, userId } = await authenticateSender(req, body.organization_id);
     if (body.action === "save_draft") {
       const envelopeId = await saveDraft(admin, userId, organizationId, body.draft);
@@ -39,6 +39,7 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === "self_sign_link") {
+      if (!["sent", "in_progress"].includes(envelope.status)) throw new EsignError(409, "envelope_not_active");
       if (envelope.created_by !== userId || envelope.self_sign_mode !== "manual") throw new EsignError(403, "self_sign_not_allowed");
       const recipient = recipients.find((item) => item.is_sender);
       if (!recipient) throw new EsignError(404, "sender_recipient_not_found");
@@ -49,7 +50,9 @@ Deno.serve(async (req) => {
 
     if (body.action === "resend" || body.action === "remind") {
       if (!["sent", "in_progress"].includes(envelope.status)) throw new EsignError(409, "envelope_not_active");
-      const current = currentRoutingGroup(recipients, envelope.signing_order);
+      const currentGroup = currentRoutingGroup(recipients, envelope.signing_order);
+      const current = body.recipient_id ? currentGroup.filter(item => item.id === body.recipient_id) : currentGroup;
+      if (body.recipient_id && current.length === 0) throw new EsignError(403, "not_recipients_turn");
       if (current.length === 0) throw new EsignError(409, "no_current_recipients");
       const kind = body.action === "remind" ? "remind" : "resend";
       const dispatch = await dispatchRoutingGroup({ admin, req, envelope, recipients: current, orgName: await organizationName(admin, organizationId), kind });
@@ -66,7 +69,7 @@ Deno.serve(async (req) => {
       const voidedAt = new Date().toISOString();
       const { error } = await admin.from("esign_envelopes").update({ status: "voided", voided_at: voidedAt, void_reason: reason }).eq("id", envelope.id);
       if (error) throw new EsignError(500, "envelope_update_failed");
-      await admin.from("esign_recipients").update({ access_token_hash: null, token_expires_at: null }).eq("envelope_id", envelope.id);
+
       await logEvent(admin, { envelopeId: envelope.id, eventType: "voided", metadata: { reason } });
       const emailNotConfigured = await notifySenderAndRecipients({
         admin,

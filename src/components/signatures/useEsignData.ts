@@ -1,3 +1,4 @@
+import { esignDocumentUrl } from "@/lib/esign-url";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentOrganizationId } from "@/hooks/useOrganizationId";
@@ -21,6 +22,7 @@ export async function invokeEsign<T>(functionName: string, body: Record<string, 
     } catch { /* Keep the client error when the response body is unavailable. */ }
     throw new Error(message);
   }
+  if (data?.download_url) data.download_url = esignDocumentUrl(data.download_url, import.meta.env.VITE_SUPABASE_URL);
   return data as T;
 }
 
@@ -29,10 +31,12 @@ export function useEsignData() {
   return useQuery({
     queryKey: ["esign-envelopes", organizationId],
     enabled: !!organizationId,
+    refetchInterval: 30_000,
     queryFn: async (): Promise<SignatureRequest[]> => {
+      if (!organizationId) return [];
       const [{ data: envelopeData, error: envelopeError }, { data: recipientData, error: recipientError }] = await Promise.all([
-        supabase.from("esign_envelopes").select("*").eq("organization_id", organizationId!).order("created_at", { ascending: false }),
-        supabase.from("esign_recipients").select("*").eq("organization_id", organizationId!).order("routing_order"),
+        supabase.from("esign_envelopes").select("*").eq("organization_id", organizationId).order("created_at", { ascending: false }),
+        supabase.from("esign_recipients").select("*").eq("organization_id", organizationId).order("routing_order"),
       ]);
       if (envelopeError) throw envelopeError;
       if (recipientError) throw recipientError;
@@ -45,7 +49,7 @@ export function useEsignData() {
         const ownRecipients = recipients.filter((recipient) => recipient.envelope_id === envelope.id);
         const primary = ownRecipients.find((recipient) => recipient.role !== "cc") ?? ownRecipients[0];
         const property = envelope.property_id ? propertyMap.get(envelope.property_id) : null;
-        const views = ownRecipients.filter((recipient) => recipient.last_viewed_at || recipient.viewed_at).map((recipient) => date(recipient.last_viewed_at || recipient.viewed_at)!).sort((a, b) => b.getTime() - a.getTime());
+        const views = ownRecipients.filter((recipient) => recipient.last_viewed_at || recipient.viewed_at).flatMap((recipient) => { const viewed = date(recipient.last_viewed_at || recipient.viewed_at); return viewed ? [viewed] : []; }).sort((a, b) => b.getTime() - a.getTime());
         return {
           id: envelope.id,
           documentName: envelope.title,

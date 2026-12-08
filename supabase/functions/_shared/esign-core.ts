@@ -155,16 +155,16 @@ export async function loadTokenContext(admin: AdminClient, token: unknown) {
   if (error || !data) throw new EsignError(401, "invalid_signing_token");
   const recipient = data as unknown as EsignRecipient & { envelope: EsignEnvelope };
   const envelope = recipient.envelope;
+  if (["completed", "voided", "declined", "expired", "draft"].includes(envelope.status)) {
+    throw new EsignError(409, `envelope_${envelope.status}`);
+  }
+  if (["signed", "declined"].includes(recipient.status)) throw new EsignError(409, `recipient_${recipient.status}`);
   if (recipient.token_expires_at && new Date(recipient.token_expires_at).getTime() <= Date.now()) {
     throw new EsignError(410, "signing_token_expired");
   }
   if (envelope.expires_at && new Date(envelope.expires_at).getTime() <= Date.now()) {
     throw new EsignError(410, "envelope_expired");
   }
-  if (["completed", "voided", "declined", "expired", "draft"].includes(envelope.status)) {
-    throw new EsignError(409, `envelope_${envelope.status}`);
-  }
-  if (["signed", "declined"].includes(recipient.status)) throw new EsignError(409, `recipient_${recipient.status}`);
   return { recipient, envelope };
 }
 
@@ -177,6 +177,10 @@ export interface DispatchResult {
   links: Array<{ recipient_id: string; email: string; signing_url: string }>;
   emailNotConfigured: boolean;
   emailResults: Array<{ recipient_id: string; result: EmailResult }>;
+}
+
+export function recipientDispatchState(recipient: EsignRecipient, now: string) {
+  return { status: recipient.viewed_at ? "viewed" : "sent", sent_at: recipient.sent_at ?? now };
 }
 
 export async function dispatchRoutingGroup(input: {
@@ -193,7 +197,7 @@ export async function dispatchRoutingGroup(input: {
     const { token } = await rotateRecipientToken(admin, recipient, envelope);
     const signingUrl = `${appOrigin(req)}/sign/${token}`;
     const now = new Date().toISOString();
-    const { error } = await admin.from("esign_recipients").update({ status: "sent", sent_at: now }).eq("id", recipient.id);
+    const { error } = await admin.from("esign_recipients").update(recipientDispatchState(recipient, now)).eq("id", recipient.id);
     if (error) throw new EsignError(500, "recipient_update_failed", error.message);
     const emailInput = signingEmail({
       recipientName: recipient.name,
@@ -206,7 +210,7 @@ export async function dispatchRoutingGroup(input: {
     const emailResult = await sendEsignEmail({ ...emailInput, to: recipient.email });
     result.links.push({ recipient_id: recipient.id, email: recipient.email, signing_url: signingUrl });
     result.emailResults.push({ recipient_id: recipient.id, result: emailResult });
-    if (emailResult.status === "not_configured") result.emailNotConfigured = true;
+    if (emailResult.status !== "sent") result.emailNotConfigured = true;
     await logEvent(admin, {
       envelopeId: envelope.id,
       recipientId: recipient.id,
@@ -242,7 +246,11 @@ export async function notifySenderAndRecipients(input: {
   for (const email of addresses) {
     const content = noticeEmail({ title: input.envelope.title, heading: input.heading, detail: input.detail, downloadUrl: input.downloadUrl });
     const result = await sendEsignEmail({ ...content, to: email });
-    if (result.status === "not_configured") notConfigured = true;
+    if (result.status !== "sent") notConfigured = true;
+    if (result.status === "sent" && input.heading === "Signing completed") {
+      const cc = input.recipients.filter(recipient => recipient.role === "cc" && recipient.email === email);
+      for (const recipient of cc) await input.admin.from("esign_recipients").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", recipient.id);
+    }
     await logEvent(input.admin, {
       envelopeId: input.envelope.id,
       eventType: result.status === "sent" ? "email_sent" : "email_failed",
