@@ -8,6 +8,20 @@
       "when": 1794276482251,
       "tag": "0000_remove_broken_lead_job_schedules",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796705727804,
+      "tag": "0001_create_esign_backend_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796706022322,
+      "tag": "0002_schedule_esign_expirations",
+      "breakpoints": true
     }
   ]
 }

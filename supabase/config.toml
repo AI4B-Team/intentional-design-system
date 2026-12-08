@@ -169,3 +169,24 @@ verify_jwt = true
 
 [functions.hub-events-ingest]
 verify_jwt = false  # Satellite apps authenticate with an HMAC x-hub-signature header
+
+[functions.esign-send]
+verify_jwt = true
+
+[functions.esign-signing-session]
+verify_jwt = false  # Public recipient session; validates a hashed signing token in code
+
+[functions.esign-submit]
+verify_jwt = false  # Public recipient submission; validates token, consent, fields, and images in code
+
+[functions.esign-decline]
+verify_jwt = false  # Public recipient decline; validates a hashed signing token in code
+
+[functions.esign-complete]
+verify_jwt = false  # Internal only; requires the service-role bearer in code
+
+[functions.esign-manage]
+verify_jwt = true
+
+[functions.esign-reminders]
+verify_jwt = false  # Hourly managed scheduler; checked in code via cron-auth

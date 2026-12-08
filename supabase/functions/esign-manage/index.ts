@@ -1,0 +1,74 @@
+import { authenticateSender, senderEmail } from "../_shared/esign-auth.ts";
+import {
+  currentRoutingGroup,
+  dispatchRoutingGroup,
+  EsignEnvelope,
+  EsignRecipient,
+  ESIGN_BUCKET,
+  logEvent,
+  notifySenderAndRecipients,
+  organizationName,
+  SIGNED_URL_SECONDS,
+} from "../_shared/esign-core.ts";
+import { errorResponse, esignCorsHeaders, EsignError, jsonResponse } from "../_shared/esign-http.ts";
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: esignCorsHeaders });
+  if (req.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
+  try {
+    const body = await req.json() as { action?: string; envelope_id?: string; organization_id?: string; reason?: string; document?: string };
+    const { admin, organizationId } = await authenticateSender(req, body.organization_id);
+    if (!body.envelope_id) throw new EsignError(400, "envelope_id_required");
+    const { data: envelopeData, error: envelopeError } = await admin.from("esign_envelopes").select("*").eq("id", body.envelope_id).eq("organization_id", organizationId).maybeSingle();
+    if (envelopeError || !envelopeData) throw new EsignError(404, "envelope_not_found");
+    const envelope = envelopeData as EsignEnvelope;
+    const { data: recipientData, error: recipientError } = await admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id).order("routing_order");
+    if (recipientError) throw new EsignError(500, "recipients_load_failed");
+    const recipients = (recipientData ?? []) as EsignRecipient[];
+
+    if (body.action === "resend" || body.action === "remind") {
+      if (!["sent", "in_progress"].includes(envelope.status)) throw new EsignError(409, "envelope_not_active");
+      const current = currentRoutingGroup(recipients, envelope.signing_order);
+      if (current.length === 0) throw new EsignError(409, "no_current_recipients");
+      const kind = body.action === "remind" ? "remind" : "resend";
+      const dispatch = await dispatchRoutingGroup({ admin, req, envelope, recipients: current, orgName: await organizationName(admin, organizationId), kind });
+      if (kind === "remind") {
+        await admin.from("esign_envelopes").update({ last_reminder_at: new Date().toISOString() }).eq("id", envelope.id);
+      }
+      return jsonResponse({ ok: true, signing_links: dispatch.links, email_not_configured: dispatch.emailNotConfigured, email_results: dispatch.emailResults });
+    }
+
+    if (body.action === "void") {
+      const reason = body.reason?.trim();
+      if (!reason || reason.length > 2000) throw new EsignError(400, "void_reason_required");
+      if (["completed", "voided"].includes(envelope.status)) throw new EsignError(409, "envelope_not_voidable");
+      const voidedAt = new Date().toISOString();
+      const { error } = await admin.from("esign_envelopes").update({ status: "voided", voided_at: voidedAt, void_reason: reason }).eq("id", envelope.id);
+      if (error) throw new EsignError(500, "envelope_update_failed");
+      await admin.from("esign_recipients").update({ access_token_hash: null, token_expires_at: null }).eq("envelope_id", envelope.id);
+      await logEvent(admin, { envelopeId: envelope.id, eventType: "voided", metadata: { reason } });
+      const emailNotConfigured = await notifySenderAndRecipients({
+        admin,
+        envelope: { ...envelope, status: "voided" },
+        recipients,
+        senderEmail: null,
+        heading: "Signature request voided",
+        detail: `“${envelope.title}” was voided. Reason: ${reason}`,
+      });
+      return jsonResponse({ ok: true, status: "voided", email_not_configured: emailNotConfigured });
+    }
+
+    if (body.action === "download") {
+      const document = body.document ?? "original";
+      const path = document === "original" ? envelope.source_pdf_path : document === "completed" ? envelope.completed_pdf_path : document === "certificate" ? envelope.certificate_pdf_path : null;
+      if (!path) throw new EsignError(400, "document_not_available");
+      const { data, error } = await admin.storage.from(ESIGN_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
+      if (error || !data) throw new EsignError(404, "document_not_found");
+      await logEvent(admin, { envelopeId: envelope.id, eventType: "downloaded", metadata: { document } });
+      return jsonResponse({ ok: true, download_url: data.signedUrl, expires_in: SIGNED_URL_SECONDS });
+    }
+    throw new EsignError(400, "invalid_action");
+  } catch (error) {
+    return errorResponse(error);
+  }
+});
