@@ -213,7 +213,7 @@ export function MakeOfferWizard({ open, onOpenChange, deal }: MakeOfferWizardPro
         onOpenChange(false);
         
         // Navigate to Transaction Roadmap
-        navigate(`/marketplace/deal/${deal.id}/roadmap`);
+        navigate(`/transactions/${deal.id}`);
       }
     } catch (error) {
       toast.error("Failed to create offer campaign");

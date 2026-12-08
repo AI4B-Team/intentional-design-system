@@ -105,7 +105,7 @@ export default function DialerScriptDetail() {
         opening: script.opening || "",
         body: script.body || "",
         closing: script.closing || "",
-        objectionHandlers: script.objection_handlers || [],
+        objectionHandlers: Array.isArray(script.objection_handlers) ? script.objection_handlers : [],
         isDefault: script.is_default || false,
       });
     }

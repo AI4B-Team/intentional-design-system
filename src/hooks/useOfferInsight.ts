@@ -62,11 +62,14 @@ export function useOfferInsight(step: InsightStep, context: InsightContext, enab
 
   // Fetch when step changes or when enabled becomes true
   // Also refetch when context changes (for real-time advice based on settings)
+  // Debounced so dragging a slider sends one AI request, not one per tick.
   useEffect(() => {
-    if (enabled) {
+    if (!enabled) return;
+    const timer = setTimeout(() => {
       fetchInsight();
-    }
-  }, [fetchInsight]);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [fetchInsight, enabled]);
 
   return {
     insight,

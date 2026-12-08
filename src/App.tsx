@@ -3,7 +3,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { OrganizationProvider } from "@/contexts/OrganizationContext";
 import { AIVAProvider } from "@/contexts/AIVAContext";
@@ -195,6 +195,13 @@ function SuspenseFallback() {
 }
 
 // Root redirect — landing if not logged in, dashboard if logged in
+// Old roadmap links point at the offer wizard for the same deal.
+// (A relative "../make-offer" resolved to /make-offer, which is a 404.)
+function DealRoadmapRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/marketplace/deal/${id}/make-offer`} replace />;
+}
+
 function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) return <LoadingPage />;
@@ -275,7 +282,7 @@ const App = () => (
             <Route path="/marketplace/deal/:id/make-offer" element={<ProtectedRoute><OfferCampaignWizard /></ProtectedRoute>} />
             <Route path="/transactions" element={<ProtectedRoute><TransactionsDashboard /></ProtectedRoute>} />
             <Route path="/transactions/:id" element={<ProtectedRoute><TransactionRoadmapPage /></ProtectedRoute>} />
-            <Route path="/marketplace/deal/:id/roadmap" element={<Navigate to="../make-offer" replace />} />
+            <Route path="/marketplace/deal/:id/roadmap" element={<DealRoadmapRedirect />} />
             <Route path="/marketplace/buy-box" element={<ProtectedRoute><BuyBox /></ProtectedRoute>} />
             <Route path="/marketplace/lenders" element={<ProtectedRoute><LenderBrowser /></ProtectedRoute>} />
             <Route path="/marketplace/request" element={<ProtectedRoute><FundingRequest /></ProtectedRoute>} />

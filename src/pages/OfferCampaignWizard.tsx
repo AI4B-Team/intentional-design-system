@@ -177,21 +177,11 @@ export default function OfferCampaignWizard() {
     `https://images.unsplash.com/photo-1560184897-ae75f418493e?w=800&h=600&fit=crop`,
   ];
 
-  if (!deal) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center min-h-[50vh]">
-          <p className="text-muted-foreground">Property not found</p>
-        </div>
-      </AppLayout>
-    );
-  }
-
   // Determine if on-market (MLS) - for demo, check property type or default
-  const isOnMarket = (deal as any).leadType === "on_market" || (deal as any).leadType === "mls" || false;
+  const isOnMarket = (deal as any)?.leadType === "on_market" || (deal as any)?.leadType === "mls" || false;
 
   // Calculations
-  const arv = deal.arv;
+  const arv = deal?.arv ?? 0;
   const offerAmount = customOfferAmount !== null ? customOfferAmount : Math.round(arv * (offerPercentage / 100));
   const effectivePercentage = customOfferAmount !== null ? Math.round((customOfferAmount / arv) * 100) : offerPercentage;
   
@@ -206,13 +196,13 @@ export default function OfferCampaignWizard() {
 
   // AI Insight context
   const insightContext = {
-    propertyAddress: deal.address,
-    propertyCity: (deal as any).city || "Tampa",
-    propertyState: (deal as any).state || "FL",
-    propertyZip: (deal as any).zip || "33527",
-    propertyType: (deal as any).propertyType || "Single Family",
+    propertyAddress: deal?.address ?? "",
+    propertyCity: (deal as any)?.city || "Tampa",
+    propertyState: (deal as any)?.state || "FL",
+    propertyZip: (deal as any)?.zip || "33527",
+    propertyType: (deal as any)?.propertyType || "Single Family",
     arv,
-    askingPrice: deal.price,
+    askingPrice: deal?.price ?? 0,
     offerAmount,
     offerPercentage,
     flipperProfit,
@@ -227,11 +217,23 @@ export default function OfferCampaignWizard() {
   };
 
   // AI Insights for each step
-  const packageInsight = useOfferInsight("package", insightContext, currentStep === 2);
-  const pricingInsight = useOfferInsight("pricing", insightContext, currentStep === 3);
-  const deliveryInsight = useOfferInsight("delivery", insightContext, currentStep === 4);
-  const previewInsight = useOfferInsight("preview", insightContext, currentStep === 5);
-  const reviewInsight = useOfferInsight("review", insightContext, currentStep === 6);
+  const packageInsight = useOfferInsight("package", insightContext, !!deal && currentStep === 2);
+  const pricingInsight = useOfferInsight("pricing", insightContext, !!deal && currentStep === 3);
+  const deliveryInsight = useOfferInsight("delivery", insightContext, !!deal && currentStep === 4);
+  const previewInsight = useOfferInsight("preview", insightContext, !!deal && currentStep === 5);
+  const reviewInsight = useOfferInsight("review", insightContext, !!deal && currentStep === 6);
+
+  // Early return only after every hook has run, so hook order never changes.
+  if (!deal) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center min-h-[50vh]">
+          <p className="text-muted-foreground">Property not found</p>
+        </div>
+      </AppLayout>
+    );
+  }
+
 
   const steps = WIZARD_STEPS;
 

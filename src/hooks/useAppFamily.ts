@@ -118,7 +118,11 @@ export function useFamilyEvents(limit = 50) {
         .order("created_at", { ascending: false })
         .limit(limit);
       if (error) throw error;
-      return (data ?? []) as unknown as FamilyEvent[];
+      // `delivery` is jsonb, so guarantee an array before the UI calls .some/.map on it.
+      return ((data ?? []) as unknown as FamilyEvent[]).map((e) => ({
+        ...e,
+        delivery: Array.isArray(e.delivery) ? e.delivery : [],
+      }));
     },
   });
 }
