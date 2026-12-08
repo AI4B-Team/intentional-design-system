@@ -138,7 +138,7 @@ export interface OfferWizardStepProps {
   isOnMarket: boolean;
   navigate: (...args: any[]) => any;
   /** Real seller/agent contact from the property record, or null */
-  mockContact: any;
+  ownerContact: any;
   setCurrentStep: (v: number) => void;
   isSubmitting: boolean;
   dealSetupData: any;

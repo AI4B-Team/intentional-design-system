@@ -87,7 +87,7 @@ export default function MarketplaceDeals() {
   const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilters>(defaultFilters);
 
   // Convert filters to format expected by useMarketplaceDeals
-  const mockDealFilters = {
+  const dealFilters = {
     address: filters.address,
     leadType: filters.leadType,
     homeTypes: filters.homeTypes,
@@ -100,7 +100,7 @@ export default function MarketplaceDeals() {
   };
 
   const { deals: allDeals, totalCount: allTotalCount, isLoading } = useMarketplaceDeals({
-    filters: mockDealFilters,
+    filters: dealFilters,
     sortBy,
     page: currentPage,
     perPage: resultsPerPage,

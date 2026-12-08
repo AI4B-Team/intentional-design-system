@@ -32,3 +32,4 @@
 - The default POF is the valid proof_of_funds row with the latest updated_at ("Set default" touches updated_at), avoiding a schema change for a default flag.
 - Offer wizard presets are offer_templates rows with terms.wizard_config, replacing browser storage so templates persist per workspace.
 - Negotiation "best time to call" derives only from the property's answered calls (min 3), otherwise shows "Not enough data yet".
+- Marketplace area Deep Scan stays behind SCAN_ENABLED=false (generated sample properties) until a real property data source exists.

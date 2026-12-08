@@ -179,13 +179,13 @@ function OfferCampaignWizardInner({ deal }: { deal: MarketplaceDeal }) {
     }
   }, []);
 
-  const mockContact = owner && (owner.owner_email || owner.owner_phone)
+  const ownerContact = owner && (owner.owner_email || owner.owner_phone)
     ? { name: owner.owner_name || "Property Owner", type: "seller" as const, phone: owner.owner_phone || "", email: owner.owner_email || "" }
     : null;
 
   useEffect(() => {
-    if (mockContact && !dealSetupData.listingAgent) {
-      setDealSetupData((prev) => ({ ...prev, listingAgent: { name: mockContact.name, email: mockContact.email, phone: mockContact.phone, type: "listing" } }));
+    if (ownerContact && !dealSetupData.listingAgent) {
+      setDealSetupData((prev) => ({ ...prev, listingAgent: { name: ownerContact.name, email: ownerContact.email, phone: ownerContact.phone, type: "listing" } }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner]);
@@ -309,7 +309,12 @@ function OfferCampaignWizardInner({ deal }: { deal: MarketplaceDeal }) {
           offer_amount: offerAmount,
           offer_type: selectedTemplate,
           sent_via: [emailEnabled && "email", smsEnabled && "sms"].filter(Boolean).join(",") || null,
-          notes: isDraft ? "Draft" : sendNow ? null : "Scheduled sending is not available yet",
+          notes: [
+            isDraft ? "Draft" : sendNow ? null : "Scheduled sending is not available yet",
+            dealSetupData.buyerAgent
+              ? `Buyer's agent: ${[dealSetupData.buyerAgent.name, dealSetupData.buyerAgent.brokerage, dealSetupData.buyerAgent.email, dealSetupData.buyerAgent.phone].filter(Boolean).join(" · ")}`
+              : null,
+          ].filter(Boolean).join("\n") || null,
         })
         .select("id")
         .single();
@@ -475,7 +480,7 @@ Best regards,
     reviewInsight,
     isOnMarket,
     navigate,
-    mockContact,
+    ownerContact,
     setCurrentStep,
     isSubmitting,
     dealSetupData,
@@ -720,8 +725,8 @@ Best regards,
                 </Card>
 
                 {/* Contact Panel */}
-                {mockContact && <ContactPanel
-                  contact={mockContact}
+                {ownerContact && <ContactPanel
+                  contact={ownerContact}
                   propertyAddress={deal.address}
                   propertyPrice={deal.price ?? 0}
                 />}

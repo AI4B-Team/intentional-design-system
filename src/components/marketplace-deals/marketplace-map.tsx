@@ -13,6 +13,10 @@ import { MarketplaceDeal } from "@/hooks/useMarketplaceDeals";
 import { cn } from "@/lib/utils";
 import { generateD4DProperties, getDistressColor, type D4DProperty } from "./d4d-scan-data";
 import { D4DScanPanel } from "./D4DScanPanel";
+import { ComingSoon } from "@/components/shared/ComingSoon";
+
+// Deep Scan shows generated sample properties; keep it unreachable until a real data source exists.
+const SCAN_ENABLED = false;
 import { D4DScanOverlay } from "./D4DScanOverlay";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useD4DScan } from "@/contexts/D4DScanContext";
@@ -436,7 +440,7 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
     const { map, L } = mapInstanceRef.current;
     scanMarkersRef.current.forEach(m => map.removeLayer(m));
     scanMarkersRef.current = [];
-    if (!scanActive || scanProperties.length === 0) return;
+    if (!SCAN_ENABLED || !scanActive || scanProperties.length === 0) return;
 
     scanProperties.forEach(prop => {
       const color = getDistressColor(prop.distressScore);
@@ -627,28 +631,13 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
 
       {/* Right side controls: Scan + Draw + Intel */}
       <div className="absolute top-3 right-3 z-10 flex gap-2">
-        {/* Scan Button */}
-        <TooltipProvider delayDuration={0}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span tabIndex={0} className={cn(!scanActive && "cursor-not-allowed")}>
-              <Button
-                variant={scanActive ? "default" : "outline"}
-                className={cn(
-                  "shadow-md gap-2",
-                  scanActive ? "bg-destructive text-destructive-foreground hover:bg-destructive/90" : "bg-card"
-                )}
-                onClick={handleScan}
-                disabled={!scanActive}
-              >
-                {scanLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanSearch className="h-4 w-4" />}
-                {scanActive ? "Clear Scan" : "Scan"}
-              </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="bg-popover text-popover-foreground border border-border z-[200]"><p className="text-xs">{scanActive ? "Clear scan results" : "Coming soon: area scan needs a real property data source"}</p></TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        {/* Scan Button: area scan uses generated sample properties, so it stays off until a real data source exists */}
+        <ComingSoon label="Coming soon: area scan needs a real property data source">
+          <Button variant="outline" className="shadow-md gap-2 bg-card" disabled>
+            <ScanSearch className="h-4 w-4" />
+            Scan
+          </Button>
+        </ComingSoon>
         {/* Draw Button */}
         <TooltipProvider delayDuration={0}>
           <Tooltip>
@@ -896,7 +885,7 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
       )}
 
       {/* D4D Scan Overlay */}
-      {scanLoading && (
+      {SCAN_ENABLED && scanLoading && (
         <D4DScanOverlay
           onComplete={handleScanComplete}
           onStop={() => setScanLoading(false)}
@@ -998,7 +987,7 @@ export function MarketplaceMap({ deals, searchLocation, onSearch }: MarketplaceM
     </div>
 
     {/* D4D Scan Panel */}
-    {scanActive && (
+    {SCAN_ENABLED && scanActive && (
       <D4DScanPanel
         properties={scanProperties}
         onClose={() => {
