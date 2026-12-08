@@ -20,6 +20,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import type { SellerLead } from "@/hooks/useSellerLeads";
+import { useOrganizationContext } from "@/hooks/useOrganizationId";
+import { sendComms } from "@/lib/comms-send";
 
 interface SendSmsModalProps {
   lead: SellerLead | null;
@@ -51,6 +53,7 @@ const SMS_TEMPLATES = [
 export function SendSmsModal({ lead, open, onOpenChange }: SendSmsModalProps) {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const { organizationId } = useOrganizationContext();
 
   if (!lead) return null;
 
@@ -71,15 +74,31 @@ export function SendSmsModal({ lead, open, onOpenChange }: SendSmsModalProps) {
       return;
     }
 
+    if (!lead.phone) {
+      toast.error("This lead has no phone number");
+      return;
+    }
+    if (!organizationId) {
+      toast.error("No workspace selected");
+      return;
+    }
+
     setSending(true);
     try {
-      // TODO: Integrate with Twilio edge function
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      toast.success("SMS sent successfully");
+      const result = await sendComms({
+        organizationId, channel: "sms", to: lead.phone, body: message.trim(),
+        contactName: lead.full_name || [lead.first_name, lead.last_name].filter(Boolean).join(" ") || undefined,
+        entityType: "seller_lead", entityId: lead.id, propertyId: lead.property_id || undefined,
+      });
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success("Text message sent");
       onOpenChange(false);
       setMessage("");
-    } catch (error) {
-      toast.error("Failed to send SMS");
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to send SMS");
     } finally {
       setSending(false);
     }

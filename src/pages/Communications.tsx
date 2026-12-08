@@ -18,13 +18,18 @@ import {
 
 import {
   type CallingModeKey, MODE_THEME, EXECUTION_MODE_THEME,
-  INITIAL_CONTACTS, type Activity, type Contact,
+  type Contact,
 } from "@/components/communications/comms-config";
 import { ViewSwitcher, ChannelFilters, StatusFilters, ChannelToolset } from "@/components/communications/comms-ui-primitives";
 import { ContactListItem } from "@/components/communications/ContactListItem";
 import { ConversationThread } from "@/components/communications/ConversationThread";
 import { CoPilotPanel } from "@/components/communications/CoPilotPanel";
 import { DialerView } from "@/components/communications/DialerView";
+import { useInboxMessages, useOrgCalls } from "@/hooks/useCommsData";
+import { buildContactThreads } from "@/lib/comms-threads";
+import { sendComms } from "@/lib/comms-send";
+import { useOrganizationContext } from "@/hooks/useOrganizationId";
+import { useQueryClient } from "@tanstack/react-query";
 
 export default function Communications() {
   const callState = useCallState();
@@ -37,7 +42,9 @@ export default function Communications() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [localActivities, setLocalActivities] = useState<Record<string, Activity[]>>({});
+  const [sending, setSending] = useState(false);
+  const { organizationId } = useOrganizationContext();
+  const queryClient = useQueryClient();
   const [messageInput, setMessageInput] = useState("");
   const [sendChannel, setSendChannel] = useState("");
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
@@ -59,11 +66,9 @@ export default function Communications() {
     const mode = searchParams.get("mode") as ExecutionMode | null;
     let dirty = false;
 
-    if (view === "dialer") {
-      setActiveView("dialer");
-      searchParams.delete("view");
-      dirty = true;
-    }
+    // Keep ?view in the URL: the page can remount while the workspace loads, and
+    // consuming the param on the first mount would drop the user back to All Activity.
+    if (view === "dialer") setActiveView("dialer");
 
     if (mode && ["manual", "power-hour", "campaign", "team"].includes(mode)) {
       callState.setExecutionMode(mode);
@@ -95,46 +100,12 @@ export default function Communications() {
     return () => window.removeEventListener("keydown", handler);
   }, [activeView]);
 
-  const contacts: Contact[] = useMemo(() => {
-    if (dbContacts.length === 0) return INITIAL_CONTACTS;
-
-    return dbContacts.map((ds, i) => {
-      const initials = ds.name
-        .split(" ")
-        .map(n => n[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2);
-      
-      const mockContact = INITIAL_CONTACTS[i % INITIAL_CONTACTS.length];
-      const activities = localActivities[ds.id] || mockContact?.activities || [];
-
-      return {
-        id: ds.id,
-        dbId: ds.id,
-        name: ds.name,
-        address: ds.address || "No address",
-        tag: ds.type ? ds.type.charAt(0).toUpperCase() + ds.type.slice(1) : "Contact",
-        avatar: initials,
-        sentiment: "neutral",
-        lastActivity: ds.last_contact_date 
-          ? new Date(ds.last_contact_date).toLocaleDateString() 
-          : ds.updated_at 
-            ? new Date(ds.updated_at).toLocaleDateString()
-            : "—",
-        unread: false,
-        starred: false,
-        activities,
-        phone: ds.phone || undefined,
-        email: ds.email || undefined,
-        city: ds.city || undefined,
-        state: ds.state || undefined,
-        zip: ds.zip || undefined,
-        company: ds.company || undefined,
-        contactType: ds.type,
-      };
-    });
-  }, [dbContacts, localActivities]);
+  const { data: inboxMessages = [], isLoading: isLoadingMessages } = useInboxMessages();
+  const { data: orgCalls = [] } = useOrgCalls();
+  const contacts: Contact[] = useMemo(
+    () => buildContactThreads(dbContacts as any, inboxMessages as any, orgCalls as any),
+    [dbContacts, inboxMessages, orgCalls],
+  );
 
   const selectedContact = useMemo(() => contacts.find(c => c.id === selectedContactId) || null, [contacts, selectedContactId]);
 
@@ -195,36 +166,44 @@ export default function Communications() {
     }
   }, [contacts, selectedContactId]);
 
-  const handleSendMessage = useCallback(() => {
-    if (!messageInput.trim() || !selectedContactId) return;
-
-    const now = new Date();
-    const timeStr = `Today ${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
-    const newActivity: Activity = {
-      id: `a_${Date.now()}`,
-      channel: sendChannel,
-      direction: "outbound",
-      timestamp: timeStr,
-      content: messageInput.trim(),
-      sentiment: "neutral",
-    };
-
-    setLocalActivities(prev => ({
-      ...prev,
-      [selectedContactId]: [...(prev[selectedContactId] || selectedContact?.activities || []), newActivity],
-    }));
-
-    toast.success(`${sendChannel.toUpperCase()} sent to ${selectedContact?.name}`);
-    setMessageInput("");
-  }, [messageInput, selectedContactId, sendChannel, selectedContact?.name]);
+  const handleSendMessage = useCallback(async () => {
+    if (!messageInput.trim() || !selectedContact || sending) return;
+    if (sendChannel !== "sms" && sendChannel !== "email") {
+      toast.error("Choose SMS or Email to send a message");
+      return;
+    }
+    const to = sendChannel === "sms" ? selectedContact.phone : selectedContact.email;
+    if (!to) {
+      toast.error(`${selectedContact.name} has no ${sendChannel === "sms" ? "phone number" : "email address"}`);
+      return;
+    }
+    if (!organizationId) { toast.error("No workspace selected"); return; }
+    setSending(true);
+    try {
+      const result = await sendComms({
+        organizationId, channel: sendChannel, to, body: messageInput.trim(),
+        subject: sendChannel === "email" ? (selectedContact.address && selectedContact.address !== "No address" ? `Regarding ${selectedContact.address}` : "Following up") : undefined,
+        contactName: selectedContact.name,
+        entityType: selectedContact.dbId ? "deal_source" : "contact",
+        entityId: selectedContact.dbId,
+      });
+      queryClient.invalidateQueries({ queryKey: ["inbox-messages"] });
+      if (!result.ok) { toast.error(result.message); return; }
+      toast.success(`${sendChannel === "sms" ? "Text" : "Email"} sent to ${selectedContact.name}`);
+      setMessageInput("");
+    } finally {
+      setSending(false);
+    }
+  }, [messageInput, selectedContact, sendChannel, sending, organizationId, queryClient]);
 
   const handleCall = useCallback(() => {
     if (!selectedContact) return;
+    if (!selectedContact.phone) { toast.error(`${selectedContact.name} has no phone number`); return; }
     setLeftPanelOpen(false);
     callState.startCall({
       id: selectedContact.id,
       name: selectedContact.name,
-      phone: selectedContact.phone || "No phone",
+      phone: selectedContact.phone || "",
       address: selectedContact.address,
     }, "inline");
   }, [selectedContact, callState]);
@@ -462,8 +441,17 @@ export default function Communications() {
                           />
                         ))}
                         {filteredContacts.length === 0 && (
-                          <div className="py-10 px-5 text-center text-muted-foreground text-[13px]">
-                            No conversations match your filters
+                          <div className="py-10 px-5 text-center text-muted-foreground text-[13px] space-y-2">
+                            {isLoadingContacts || isLoadingMessages ? (
+                              <p>Loading conversations…</p>
+                            ) : contacts.length === 0 ? (
+                              <>
+                                <p>No conversations yet</p>
+                                <button onClick={() => navigate("/contacts")} className="text-primary font-medium hover:underline">Add a contact</button>
+                              </>
+                            ) : (
+                              <p>No conversations match your filters</p>
+                            )}
                           </div>
                         )}
                       </div>

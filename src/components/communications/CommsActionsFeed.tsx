@@ -74,8 +74,10 @@ export function CommsActionsFeed({ compact = false }: { compact?: boolean }) {
   const completeAction = useCompleteAction();
 
   const handleComplete = (id: string) => {
-    completeAction.mutate(id);
-    toast.success("Action completed — synced across all surfaces");
+    completeAction.mutate(id, {
+      onSuccess: () => toast.success("Action completed"),
+      onError: (e: any) => toast.error(e?.message || "Couldn't complete the action"),
+    });
   };
 
   const displayActions = compact ? actions.slice(0, 5) : actions;

@@ -7,7 +7,10 @@ import { DailyGoalsTracker } from "@/components/dialer/daily-goals-tracker";
 import { PostCallActions } from "@/components/dialer/post-call-actions";
 import { CampaignBadge } from "@/components/dialer/campaign-badge";
 import { DialerIntelligenceBar } from "@/components/dialer/intelligence";
-import { type CallingModeKey, MOCK_DIALER_QUEUE, MOCK_CALL_SCRIPTS } from "./comms-config";
+import { type CallingModeKey } from "./comms-config";
+import { useCallScripts, useCallQueuesList, useQueueContacts } from "@/hooks/useCommsData";
+
+interface DialItem { id: string; name: string; phone: string; address: string; type: string; campaign: string; propertyId?: string }
 import {
   Phone, Play, Mic, ChevronRight, Upload, Plus, Download,
   Trash2, FolderOpen, UserPlus, X, Target, Zap,
@@ -26,7 +29,27 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
   const callState = useCallState();
   const navigate = useNavigate();
   const [selectedScriptId, setSelectedScriptId] = useState<string | null>(null);
-  const [dialerContacts, setDialerContacts] = useState(MOCK_DIALER_QUEUE);
+  const [dialerContacts, setDialerContacts] = useState<DialItem[]>([]);
+  const { data: scripts = [], isLoading: scriptsLoading } = useCallScripts();
+  const { data: queues = [] } = useCallQueuesList();
+  const [loadQueueId, setLoadQueueId] = useState<string | null>(null);
+  const { data: queueContacts } = useQueueContacts(loadQueueId);
+  React.useEffect(() => {
+    if (!loadQueueId || !queueContacts) return;
+    const q = queues.find((x) => x.id === loadQueueId);
+    const pending = queueContacts.filter((c) => !c.status || c.status === "pending" || c.status === "callback");
+    setDialerContacts((prev) => {
+      const existing = new Set(prev.map((p) => p.id));
+      const add = pending.filter((c) => !existing.has(c.id)).map((c) => ({
+        id: c.id, name: c.contact_name || c.phone_number, phone: c.phone_number,
+        address: [c.property_address, c.property_city].filter(Boolean).join(", "),
+        type: c.status === "callback" ? "Callback" : "Queue", campaign: q?.name || "", propertyId: c.property_id || undefined,
+      }));
+      toast.success(add.length ? `${add.length} contacts loaded from ${q?.name ?? "queue"}` : `No pending contacts in ${q?.name ?? "queue"}`);
+      return [...prev, ...add];
+    });
+    setLoadQueueId(null);
+  }, [loadQueueId, queueContacts]);
   const [calledContactIds, setCalledContactIds] = useState<Set<string>>(new Set());
   const [showManualEntry, setShowManualEntry] = useState(false);
   const [manualName, setManualName] = useState("");
@@ -41,17 +64,7 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
     { key: "listen", label: "Listen Mode", desc: "CAPTURE EXTERNAL CALLS (ZOOM, MEET, ETC.)", icon: Phone, colorClass: "bg-secondary text-secondary-foreground border border-border", inactiveClass: "bg-background text-foreground border-border" },
   ];
 
-  const handleCallFromQueue = (item: typeof MOCK_DIALER_QUEUE[0]) => {
-    if (callingMode === "voice") {
-      toast.info(`AI Voice Agent calling ${item.name}...`, { duration: 3000 });
-      setCalledContactIds(prev => new Set(prev).add(item.id));
-      return;
-    }
-    if (callingMode === "listen") {
-      toast.info(`Listen Mode active — monitoring call to ${item.name}`, { duration: 3000 });
-      setCalledContactIds(prev => new Set(prev).add(item.id));
-      return;
-    }
+  const handleCallFromQueue = (item: DialItem) => {
     setCalledContactIds(prev => new Set(prev).add(item.id));
     callState.startCall({
       id: item.id,
@@ -59,33 +72,26 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
       phone: item.phone,
       address: item.address,
       campaignName: item.campaign || undefined,
+      propertyId: item.propertyId,
     }, "dialer");
   };
 
   const handleStartPowerDial = () => {
-    if (callingMode === "voice") {
-      toast.success(`AI Voice Agent session starting with ${dialerContacts.length} contacts...`);
-      setCalledContactIds(new Set(dialerContacts.map(c => c.id)));
-      return;
-    }
-    if (callingMode === "listen") {
-      toast.info("Listen Mode activated — ready to capture external calls");
-      return;
-    }
     const queueContacts = dialerContacts.map(item => ({
       id: item.id,
       name: item.name,
       phone: item.phone,
       address: item.address,
+      propertyId: item.propertyId,
     }));
     callState.setDialerQueue(queueContacts);
     if (selectedScriptId) {
-      const script = MOCK_CALL_SCRIPTS.find(s => s.id === selectedScriptId);
+      const script = scripts.find(s => s.id === selectedScriptId);
       if (script) {
         callState.setSelectedScript({
           id: script.id,
           name: script.name,
-          type: script.type,
+          type: script.category || "Script",
           phases: ["Pattern Interrupt", "Permission", "Value Prop", "Qualification", "Close"],
         });
       }
@@ -96,10 +102,7 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
 
   const handleSelectScript = (scriptId: string) => {
     setSelectedScriptId(prev => prev === scriptId ? null : scriptId);
-    const script = MOCK_CALL_SCRIPTS.find(s => s.id === scriptId);
-    if (script) {
-      toast.info(`Script selected: ${script.name}`);
-    }
+
   };
 
   const parseCSV = (text: string) => {
@@ -118,7 +121,7 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
       return;
     }
 
-    const newContacts: typeof MOCK_DIALER_QUEUE = [];
+    const newContacts: DialItem[] = [];
     for (let i = 1; i < lines.length; i++) {
       const cols = lines[i].split(",").map(c => c.trim().replace(/"/g, ""));
       const phone = cols[phoneIdx];
@@ -128,7 +131,6 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
         name: nameIdx >= 0 ? cols[nameIdx] || "Unknown" : "Unknown",
         phone,
         address: addressIdx >= 0 ? cols[addressIdx] || "" : "",
-        time: "",
         type: "Imported",
         campaign: "",
       });
@@ -214,7 +216,6 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
     a.download = "dialer_template.csv";
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("Template downloaded");
   };
 
   const showAutoAdvance = callState.isDialerSessionActive && callState.autoAdvanceCountdown !== null;
@@ -302,7 +303,7 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
                   {callState.isDialerSessionActive ? "Resume Dialer" : "Start Dialing"}
                 </button>
                 <span className="text-[10px] text-muted-foreground">
-                  {callState.isDialerSessionActive ? "Continue where you left off" : "AI-optimized calling sequence"}
+                  {callState.isDialerSessionActive ? "Continue where you left off" : "Calls your list in order"}
                 </span>
               </div>
             </div>
@@ -313,19 +314,20 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
                 <button
                   key={key}
                   onClick={() => {
+                    if (key !== "start") return;
                     setCallingMode(key as CallingModeKey);
-                    if (key === "voice") toast.info("Voice Agent mode — AI will handle calls autonomously");
-                    if (key === "listen") toast.info("Listen Mode — captures external calls from Zoom, Meet, etc.");
                   }}
+                  disabled={key !== "start"}
+                  title={key !== "start" ? "Coming soon" : undefined}
                   className={cn(
                     "flex-1 p-6 rounded-lg text-center transition-all relative border-2",
                     callingMode === key
                       ? cn(colorClass, "border-transparent shadow-sm")
-                      : cn(inactiveClass, "hover:opacity-80")
+                      : cn(inactiveClass, key === "start" ? "hover:opacity-80" : "opacity-60 cursor-not-allowed")
                   )}
                 >
-                  {beta && (
-                    <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-foreground/20 text-[9px] font-bold tracking-wider">BETA</span>
+                  {key !== "start" && (
+                    <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-foreground/10 text-[9px] font-bold tracking-wider">COMING SOON</span>
                   )}
                   <Icon className="h-6 w-6 mx-auto mb-2.5" />
                   <div className="text-sm font-semibold">{label}</div>
@@ -346,6 +348,15 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
                 <span className="ml-2 text-xs text-muted-foreground font-normal">({dialerContacts.length} contacts)</span>
               </div>
               <div className="flex items-center gap-2">
+                <select
+                  aria-label="Load contacts from a queue"
+                  value=""
+                  onChange={(e) => e.target.value && setLoadQueueId(e.target.value)}
+                  className="h-7 rounded-md border border-border bg-background px-2 text-[11px] text-foreground"
+                >
+                  <option value="">{queues.length ? "Load Queue…" : "No Queues Yet"}</option>
+                  {queues.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}
+                </select>
                 {dialerContacts.length > 0 && (
                   <button
                     onClick={handleClearList}
@@ -549,38 +560,40 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
               <div className="text-[13px] font-semibold text-foreground">Call Scripts</div>
               <button onClick={() => navigate("/dialer/scripts")} className="text-xs text-primary cursor-pointer font-medium hover:underline">Manage</button>
             </div>
-            {MOCK_CALL_SCRIPTS.map((script) => (
+            {scriptsLoading && <div className="text-xs text-muted-foreground">Loading scripts…</div>}
+            {!scriptsLoading && scripts.length === 0 && (
+              <div className="text-xs text-muted-foreground text-center py-3 space-y-1.5">
+                <p>No call scripts yet</p>
+                <button onClick={() => navigate("/dialer/scripts")} className="text-primary font-medium hover:underline">Create a Script</button>
+              </div>
+            )}
+            {scripts.map((script) => (
               <div
                 key={script.id}
                 className={cn(
                   "p-3.5 rounded-lg mb-2.5 border cursor-pointer transition-all",
-                  selectedScriptId === script.id
-                    ? "bg-primary/5 border-primary/30"
-                    : "bg-muted/50 border-border/50 hover:border-primary/30"
+                  selectedScriptId === script.id ? "bg-primary/5 border-primary/30" : "bg-muted/50 border-border/50 hover:border-primary/30"
                 )}
                 onClick={() => handleSelectScript(script.id)}
               >
-                <div className="flex justify-between items-start">
-                  <div>
+                <div className="flex justify-between items-start gap-2">
+                  <div className="min-w-0">
                     <div className="text-[13px] font-semibold text-foreground flex items-center gap-1.5">
-                      {script.name}
+                      <span className="truncate">{script.name}</span>
                       {selectedScriptId === script.id && (
                         <span className="text-[9px] px-1.5 py-0.5 rounded bg-primary text-primary-foreground font-bold">SELECTED</span>
                       )}
                     </div>
-                    <div className="text-[10px] font-semibold text-muted-foreground tracking-wider mt-0.5">{script.type}</div>
-                    <div className="text-[11px] text-muted-foreground mt-1">{script.desc}</div>
+                    {script.category && <div className="text-[10px] font-semibold text-muted-foreground tracking-wider mt-0.5 uppercase">{script.category}</div>}
+                    {script.description && <div className="text-[11px] text-muted-foreground mt-1 line-clamp-2">{script.description}</div>}
                   </div>
-                  <button onClick={(e) => { e.stopPropagation(); navigate("/dialer/scripts"); }} className="p-1 hover:bg-muted rounded transition-colors">
+                  <button aria-label={`Open ${script.name}`} onClick={(e) => { e.stopPropagation(); navigate(`/dialer/scripts/${script.id}`); }} className="p-1 hover:bg-muted rounded transition-colors">
                     <ChevronRight className="h-4 w-4 text-muted-foreground" />
                   </button>
                 </div>
-                <div className="mt-2.5 flex items-center gap-2">
-                  <div className="flex-1 h-1 rounded-full bg-muted overflow-hidden">
-                    <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${script.progress}%` }} />
-                  </div>
-                  <span className="text-[11px] font-semibold text-primary font-mono">{script.progress}%</span>
-                </div>
+                {typeof script.success_rate === "number" && script.success_rate > 0 && (
+                  <div className="mt-2 text-[11px] text-muted-foreground tabular-nums">Success rate {Math.round(script.success_rate)}%</div>
+                )}
               </div>
             ))}
           </div>

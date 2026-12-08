@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { gatherQueueCandidates, type QueueSource } from "@/lib/queue-population";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useOrganizationContext } from "@/hooks/useOrganizationId";
@@ -42,7 +43,7 @@ interface CreateQueueModalProps {
   onSuccess?: (queueId: string) => void;
 }
 
-type SourceType = "properties" | "list" | "followups" | "manual";
+type SourceType = "properties" | "list" | "followups" | "contacts" | "manual";
 
 const DAYS_OF_WEEK = [
   { id: "mon", label: "Mon" },
@@ -74,6 +75,18 @@ export function CreateQueueModal({
   const [sourceType, setSourceType] = React.useState<SourceType>("properties");
   const [selectedListId, setSelectedListId] = React.useState<string>("");
   const [followUpRange, setFollowUpRange] = React.useState("today");
+  const [manualText, setManualText] = React.useState("");
+  const [contactType, setContactType] = React.useState("all");
+
+  const buildSource = (): QueueSource => {
+    switch (sourceType) {
+      case "properties": return { type: "properties", motivationMin: propertyFilters.motivationMin, motivationMax: propertyFilters.motivationMax, skipDnc: propertyFilters.skipDnc };
+      case "list": return { type: "list", listId: selectedListId };
+      case "followups": return { type: "followups", range: followUpRange === "week" ? "week" : "today" };
+      case "contacts": return { type: "contacts", contactType };
+      default: return { type: "manual", text: manualText };
+    }
+  };
 
   // Property filters
   const [propertyFilters, setPropertyFilters] = React.useState({
@@ -130,16 +143,11 @@ export function CreateQueueModal({
     enabled: !!organizationId,
   });
 
-  // Preview count for property-based queues
-  const { data: previewCount = 0 } = useQuery({
-    queryKey: ["queue-preview", propertyFilters, organizationId],
-    queryFn: async () => {
-      if (!organizationId) return 0;
-      // This would be a real query to count matching properties
-      // For now, return a mock count
-      return 156;
-    },
-    enabled: !!organizationId && sourceType === "properties",
+  // Real preview of how many contacts the queue will get
+  const { data: previewCount = 0, isFetching: previewLoading } = useQuery({
+    queryKey: ["queue-preview", sourceType, propertyFilters, selectedListId, followUpRange, contactType, manualText, organizationId],
+    queryFn: async () => (organizationId ? (await gatherQueueCandidates(organizationId, buildSource())).length : 0),
+    enabled: !!organizationId && step >= 2 && (sourceType !== "list" || !!selectedListId),
   });
 
   // Create queue mutation
@@ -175,11 +183,32 @@ export function CreateQueueModal({
         .single();
 
       if (error) throw error;
-      return data;
+
+      const candidates = await gatherQueueCandidates(organizationId, buildSource());
+      if (candidates.length > 0) {
+        const rows = candidates.map((c, i) => ({
+          ...c,
+          queue_id: data.id,
+          user_id: user.id,
+          organization_id: organizationId,
+          position: i + 1,
+          status: "pending",
+          attempt_count: 0,
+        }));
+        for (let i = 0; i < rows.length; i += 500) {
+          const { error: insErr } = await supabase.from("call_queue_contacts").insert(rows.slice(i, i + 500));
+          if (insErr) throw insErr;
+        }
+      }
+      const { error: statErr } = await supabase.from("call_queues")
+        .update({ total_contacts: candidates.length, contacts_remaining: candidates.length })
+        .eq("id", data.id);
+      if (statErr) throw statErr;
+      return { ...data, added: candidates.length };
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["call-queues"] });
-      toast.success("Queue created successfully");
+      toast.success(data.added ? `Queue created with ${data.added} contacts` : "Queue created — no contacts matched yet");
       onOpenChange(false);
       onSuccess?.(data.id);
       resetForm();
@@ -212,6 +241,7 @@ export function CreateQueueModal({
     if (step === 1) return true;
     if (step === 2) {
       if (sourceType === "list") return !!selectedListId;
+      if (sourceType === "manual") return previewCount > 0;
       return true;
     }
     if (step === 3) return !!settings.name;
@@ -231,6 +261,8 @@ export function CreateQueueModal({
         return List;
       case "followups":
         return Calendar;
+      case "contacts":
+        return UserPlus;
       case "manual":
         return UserPlus;
     }
@@ -296,6 +328,11 @@ export function CreateQueueModal({
                   value: "followups",
                   label: "From Follow-ups",
                   description: "Contacts scheduled for follow-up",
+                },
+                {
+                  value: "contacts",
+                  label: "From Contacts",
+                  description: "Your saved contacts that have a phone number",
                 },
                 {
                   value: "manual",
@@ -403,8 +440,8 @@ export function CreateQueueModal({
 
                 <div className="p-3 bg-muted/50 rounded-medium">
                   <p className="text-small text-muted-foreground">
-                    <span className="font-semibold text-foreground">{previewCount}</span>{" "}
-                    contacts match your criteria
+                    <span className="font-semibold text-foreground">{previewLoading ? "…" : previewCount}</span>{" "}
+                    contacts with phone numbers match your criteria
                   </p>
                 </div>
               </>
@@ -476,12 +513,38 @@ export function CreateQueueModal({
               </div>
             )}
 
+            {sourceType === "contacts" && (
+              <div className="space-y-3">
+                <Label>Contact Type</Label>
+                <Select value={contactType} onValueChange={setContactType}>
+                  <SelectTrigger className="bg-card"><SelectValue /></SelectTrigger>
+                  <SelectContent className="bg-card z-50">
+                    {["all", "seller", "buyer", "agent", "wholesaler", "lender", "contractor"].map((t) => (
+                      <SelectItem key={t} value={t}>{t === "all" ? "All Contacts" : t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-small text-muted-foreground"><span className="font-semibold text-foreground">{previewLoading ? "…" : previewCount}</span> contacts with phone numbers</p>
+              </div>
+            )}
+
+            {sourceType === "followups" && (
+              <p className="text-small text-muted-foreground"><span className="font-semibold text-foreground">{previewLoading ? "…" : previewCount}</span> open callbacks due in this range</p>
+            )}
+
+            {sourceType === "list" && selectedListId && (
+              <p className="text-small text-muted-foreground"><span className="font-semibold text-foreground">{previewLoading ? "…" : previewCount}</span> records with phone numbers</p>
+            )}
+
             {sourceType === "manual" && (
               <div className="space-y-4">
                 <Textarea
                   placeholder="Paste phone numbers, one per line..."
                   className="min-h-[150px]"
+                  value={manualText}
+                  onChange={(e) => setManualText(e.target.value)}
                 />
+                <p className="text-small text-muted-foreground">{previewCount} valid numbers found</p>
                 <p className="text-tiny text-muted-foreground">
                   Enter phone numbers separated by new lines. Names can be
                   included as: Name, Phone

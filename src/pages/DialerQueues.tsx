@@ -258,7 +258,7 @@ export default function DialerQueues() {
                             onClick={(e) => e.stopPropagation()}
                           >
                             <DropdownMenuItem
-                              onClick={() => navigate(`/dialer?queue=${queue.id}`)}
+                              onClick={() => navigate(`/dialer/queues/${queue.id}`)}
                             >
                               <Play className="h-4 w-4 mr-2" />
                               Start Calling

@@ -326,7 +326,7 @@ export default function Contacts() {
                       icon={<Users className="h-9 w-9 text-muted-foreground opacity-70" />}
                       title="No contacts yet"
                       description="Import a list or add contacts manually to start building your database."
-                      action={{ label: "Import List", onClick: () => navigate('/lists') }}
+                      action={{ label: "Add Contact", onClick: () => setShowAddModal(true) }}
                       size="sm"
                     />
                   </TableCell>

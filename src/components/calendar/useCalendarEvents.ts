@@ -80,6 +80,7 @@ export function useCalendarEvents(currentDate: Date) {
         userId,
       )
         .not("follow_up_date", "is", null)
+        .is("follow_up_completed_at", null)
         .gte("follow_up_date", format(rangeStart, "yyyy-MM-dd"))
         .lte("follow_up_date", format(rangeEnd, "yyyy-MM-dd"));
 

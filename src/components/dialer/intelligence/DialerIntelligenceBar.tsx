@@ -3,20 +3,13 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Phone, MessageSquare, Clock, TrendingUp, ChevronDown, BarChart3 } from "lucide-react";
 import { DialerStatsDrawer } from "./DialerStatsDrawer";
+import { useTodayCalls } from "@/hooks/useCommsData";
+import { computeCallStats } from "@/lib/call-stats";
 
-interface DialerIntelligenceBarProps {
-  callsToday?: number;
-  connectRate?: number;
-  avgTalkTime?: number; // seconds
-  dealsAdvanced?: number;
-}
-
-export function DialerIntelligenceBar({
-  callsToday = 12,
-  connectRate = 25,
-  avgTalkTime = 192,
-  dealsAdvanced = 2,
-}: DialerIntelligenceBarProps) {
+export function DialerIntelligenceBar() {
+  const { data: rows = [] } = useTodayCalls();
+  const s = computeCallStats(rows);
+  const callsToday = s.calls, connectRate = s.connectRate, avgTalkTime = s.avgTalkSeconds, appointments = s.appointments;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
@@ -28,9 +21,9 @@ export function DialerIntelligenceBar({
 
   const stats = [
     { icon: Phone, label: "Calls", value: callsToday.toString(), color: "text-primary" },
-    { icon: MessageSquare, label: "Connect", value: `${connectRate}%`, color: "text-emerald-600" },
-    { icon: Clock, label: "Avg Talk", value: formatTime(avgTalkTime), color: "text-violet-500" },
-    { icon: TrendingUp, label: "Deals", value: dealsAdvanced.toString(), color: "text-amber-500" },
+    { icon: MessageSquare, label: "Connect", value: `${connectRate}%`, color: "text-success" },
+    { icon: Clock, label: "Avg Talk", value: formatTime(avgTalkTime), color: "text-info" },
+    { icon: TrendingUp, label: "Appts", value: appointments.toString(), color: "text-warning" },
   ];
 
   return (

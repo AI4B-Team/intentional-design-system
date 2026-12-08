@@ -33,6 +33,10 @@ import {
   PhoneIncoming,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useRecentCalls } from "@/hooks/useCommsData";
+import { useDealSources } from "@/hooks/useDealSources";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { formatDistanceToNow } from "date-fns";
 import { useCallState } from "@/contexts/CallContext";
 import { LiveCallMiniCard } from "@/components/calling/LiveCallMiniCard";
 
@@ -61,30 +65,6 @@ interface Contact {
   property?: string;
 }
 
-const mockRecentCalls: RecentCall[] = [
-  { id: "1", name: "John Smith", phone: "+1 (555) 123-4567", time: "2 min ago", duration: "3:45", type: "outgoing", property: "123 Oak St" },
-  { id: "2", name: "Sarah Johnson", phone: "+1 (555) 234-5678", time: "15 min ago", duration: "1:22", type: "incoming" },
-  { id: "3", name: "Unknown", phone: "+1 (555) 345-6789", time: "1 hour ago", duration: "0:00", type: "missed" },
-  { id: "4", name: "Mike Wilson", phone: "+1 (555) 456-7890", time: "2 hours ago", duration: "8:15", type: "outgoing", property: "456 Pine Ave" },
-  { id: "5", name: "Emily Davis", phone: "+1 (555) 567-8901", time: "Yesterday", duration: "5:30", type: "incoming" },
-];
-
-const mockContacts: Contact[] = [
-  { id: "1", name: "John Smith", phone: "+1 (555) 123-4567", type: "seller", property: "123 Oak St" },
-  { id: "2", name: "Sarah Johnson", phone: "+1 (555) 234-5678", type: "buyer" },
-  { id: "3", name: "Robert Brown", phone: "+1 (555) 345-6789", type: "agent" },
-  { id: "4", name: "Mike Wilson", phone: "+1 (555) 456-7890", type: "seller", property: "456 Pine Ave" },
-  { id: "5", name: "Emily Davis", phone: "+1 (555) 567-8901", type: "buyer" },
-  { id: "6", name: "David Lee", phone: "+1 (555) 678-9012", type: "agent" },
-];
-
-const mockCallerIDs: CallerID[] = [
-  { id: "1", number: "+1 (555) 100-0001", label: "Main Office", type: "local" },
-  { id: "2", number: "+1 (555) 100-0002", label: "Sales Line", type: "local" },
-  { id: "3", number: "+1 (800) 555-0100", label: "Toll-Free", type: "tollfree" },
-  { id: "4", number: "+1 (555) 100-0004", label: "Mobile", type: "mobile" },
-];
-
 const keypadButtons = [
   { digit: "1", letters: "" },
   { digit: "2", letters: "ABC" },
@@ -107,7 +87,23 @@ export function DialerQuickAccess() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState("keypad");
-  const [selectedCallerId, setSelectedCallerId] = useState(mockCallerIDs[0].id);
+  const { data: recentRows = [], isLoading: recentLoading } = useRecentCalls(20);
+  const { data: dealSources = [] } = useDealSources();
+  const { organization } = useOrganization();
+  const callerNumber = (organization as any)?.twilio_phone_number as string | undefined;
+  const contactsList: Contact[] = React.useMemo(() => dealSources.filter((d) => d.phone).map((d) => ({
+    id: d.id, name: d.name, phone: d.phone!, type: (["seller", "buyer", "agent"].includes(d.type) ? d.type : "other") as Contact["type"], property: d.address || undefined,
+  })), [dealSources]);
+  const recentCalls: RecentCall[] = React.useMemo(() => recentRows.map((c) => {
+    const secs = c.talk_time_seconds ?? c.duration_seconds ?? 0;
+    const missed = c.direction === "inbound" && !secs;
+    return {
+      id: c.id, name: c.contact_name || "Unknown", phone: c.phone_number,
+      time: c.created_at ? formatDistanceToNow(new Date(c.created_at), { addSuffix: true }) : "",
+      duration: `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`,
+      type: missed ? "missed" : c.direction === "inbound" ? "incoming" : "outgoing",
+    } as RecentCall;
+  }), [recentRows]);
 
   const handleDigitPress = (digit: string) => {
     setPhoneNumber((prev) => prev + digit);
@@ -120,7 +116,7 @@ export function DialerQuickAccess() {
   const handleCall = () => {
     if (phoneNumber.length > 0) {
       // Find matching contact
-      const match = mockContacts.find(c => c.phone.replace(/\D/g, "").includes(phoneNumber));
+      const match = contactsList.find(c => c.phone.replace(/\D/g, "").includes(phoneNumber));
       callState.startCall({
         id: match?.id || `quick_${Date.now()}`,
         name: match?.name || phoneNumber,
@@ -144,13 +140,12 @@ export function DialerQuickAccess() {
     setActiveTab("keypad");
   };
 
-  const filteredContacts = mockContacts.filter(
+  const filteredContacts = contactsList.filter(
     (contact) =>
       contact.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       contact.phone.includes(searchQuery)
   );
 
-  const selectedCallerIdData = mockCallerIDs.find((c) => c.id === selectedCallerId) || mockCallerIDs[0];
 
   const getCallerIdTypeLabel = (type: CallerID["type"]) => {
     switch (type) {
@@ -224,35 +219,10 @@ export function DialerQuickAccess() {
           <TabsContent value="keypad" className="m-0 p-4">
             <div className="mb-3">
               <label className="text-xs text-muted-foreground mb-1.5 block">Call From</label>
-              <Select value={selectedCallerId} onValueChange={setSelectedCallerId}>
-                <SelectTrigger className="h-9 text-sm">
-                  <SelectValue>
-                    <div className="flex items-center gap-2">
-                      <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span>{selectedCallerIdData.label}</span>
-                      <span className="text-muted-foreground text-xs">{selectedCallerIdData.number}</span>
-                    </div>
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent className="bg-background">
-                  {mockCallerIDs.map((callerId) => (
-                    <SelectItem key={callerId.id} value={callerId.id}>
-                      <div className="flex items-center justify-between w-full gap-3">
-                        <div className="flex items-center gap-2">
-                          <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                          <span className="font-medium">{callerId.label}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-muted-foreground">{callerId.number}</span>
-                          <span className="text-[10px] uppercase font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                            {getCallerIdTypeLabel(callerId.type)}
-                          </span>
-                        </div>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="h-9 px-3 rounded-md border border-border flex items-center gap-2 text-sm">
+                <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                {callerNumber ? <span className="tabular-nums">{callerNumber}</span> : <span className="text-muted-foreground text-xs">No workspace phone number set up yet</span>}
+              </div>
             </div>
 
             <div className="relative mb-4">
@@ -311,7 +281,9 @@ export function DialerQuickAccess() {
           <TabsContent value="recents" className="m-0">
             <ScrollArea className="h-[340px]">
               <div className="p-2">
-                {mockRecentCalls.map((call) => (
+                {recentLoading && <p className="text-xs text-muted-foreground text-center py-6">Loading calls…</p>}
+                {!recentLoading && recentCalls.length === 0 && <p className="text-xs text-muted-foreground text-center py-6">No calls yet</p>}
+                {recentCalls.map((call) => (
                   <button
                     key={call.id}
                     onClick={() => handleQuickDial(call.phone, call.name, call.property)}
@@ -352,6 +324,7 @@ export function DialerQuickAccess() {
             </div>
             <ScrollArea className="h-[280px]">
               <div className="p-2">
+                {filteredContacts.length === 0 && <p className="text-xs text-muted-foreground text-center py-6">{contactsList.length ? "No contacts match your search" : "No contacts with phone numbers yet"}</p>}
                 {filteredContacts.map((contact) => (
                   <button
                     key={contact.id}

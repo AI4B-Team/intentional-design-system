@@ -8,6 +8,10 @@ import {
   FileText, Calendar, Bot, Inbox,
 } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
+import { useOrganizationContext } from "@/hooks/useOrganizationId";
+import { useCallState } from "@/contexts/CallContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 
@@ -41,14 +45,37 @@ export function DirectionBadge({ direction }: { direction: string }) {
 // ============================================================================
 // CALL NOTES SECTION
 // ============================================================================
-export function CallNotesSection({ contactName }: { contactName: string }) {
+export function CallNotesSection({ contactName, contactId }: { contactName: string; contactId?: string }) {
   const [notes, setNotes] = useState("");
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const { user } = useAuth();
+  const { organizationId } = useOrganizationContext();
+  const callState = useCallState();
 
-  const handleSave = () => {
-    setSaved(true);
-    toast.success("Notes saved");
-    setTimeout(() => setSaved(false), 2000);
+  const handleSave = async () => {
+    if (!user || !organizationId) { toast.error("No workspace selected"); return; }
+    setSaving(true);
+    try {
+      const callId = callState.currentCallId;
+      if (callId) {
+        const { error } = await supabase.from("calls").update({ notes }).eq("id", callId);
+        if (error) throw error;
+      }
+      const { error } = await supabase.from("activity_log").insert({
+        organization_id: organizationId, user_id: user.id, action: "note_added",
+        entity_type: "contact", entity_id: contactId && /^[0-9a-f-]{36}$/i.test(contactId) ? contactId : null,
+        entity_name: contactName, metadata: { note: notes, call_id: callId ?? null },
+      });
+      if (error) throw error;
+      setSaved(true);
+      toast.success("Notes saved");
+      setTimeout(() => setSaved(false), 2000);
+    } catch (e: any) {
+      toast.error(e?.message || "Couldn't save notes");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -68,7 +95,7 @@ export function CallNotesSection({ contactName }: { contactName: string }) {
         </span>
         <button
           onClick={handleSave}
-          disabled={notes.length === 0}
+          disabled={notes.length === 0 || saving}
           className={cn(
             "px-3 py-1 rounded text-[11px] font-semibold transition-all",
             saved
