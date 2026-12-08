@@ -4,6 +4,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3.23.8";
 import { reportError } from "../_shared/report-error.ts";
+import { recordNotConfiguredAttempt } from "../_shared/comms-attempt.ts";
 
 const RATE_LIMIT_PER_MINUTE = 30;
 const GATEWAY = "https://connector-gateway.lovable.dev/twilio";
@@ -41,8 +42,11 @@ Deno.serve(async (req) => {
   try {
     const auth = req.headers.get("Authorization");
     if (!auth?.startsWith("Bearer ")) return json(401, { error: "unauthorized" });
-    const url = Deno.env.get("SUPABASE_URL")!;
-    const userClient = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+    const url = Deno.env.get("SUPABASE_URL");
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !anonKey || !serviceKey) throw new Error("Service configuration is unavailable");
+    const userClient = createClient(url, anonKey, { global: { headers: { Authorization: auth } } });
     const { data: claims, error: claimsErr } = await userClient.auth.getClaims(auth.slice(7));
     if (claimsErr || !claims?.claims?.sub) return json(401, { error: "unauthorized" });
     const userId = claims.claims.sub as string;
@@ -51,7 +55,7 @@ Deno.serve(async (req) => {
     if (!parsed.success) return json(400, { error: "invalid_request", details: parsed.error.flatten().fieldErrors });
     const input = parsed.data;
 
-    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const admin = createClient(url, serviceKey);
     const { data: member } = await admin.from("organization_members").select("organization_id")
       .eq("user_id", userId).eq("organization_id", input.organization_id).eq("status", "active").maybeSingle();
     if (!member) return json(403, { error: "not_a_member" });
@@ -76,6 +80,13 @@ Deno.serve(async (req) => {
       return json(429, { error: "rate_limited", message: `You can send up to ${RATE_LIMIT_PER_MINUTE} messages per minute. Try again shortly.` });
     }
 
+    const logNotConfigured = (missing: (string | false)[]) => recordNotConfiguredAttempt(
+      (row) => admin.from("activity_log").insert(row),
+      { organizationId: input.organization_id, userId, channel: input.channel, recipient,
+        contactName: input.contact_name, entityType: input.entity_type, entityId: input.entity_id,
+        subject: input.subject, missing: missing.filter((value): value is string => typeof value === "string") },
+    );
+
     // Provider configuration
     let providerId: string | null = null;
     let providerError: string | null = null;
@@ -85,6 +96,7 @@ Deno.serve(async (req) => {
       const key = Deno.env.get("RESEND_API_KEY")?.trim();
       const from = (Deno.env.get("COMMS_FROM_EMAIL") || Deno.env.get("ESIGN_FROM_EMAIL"))?.trim();
       if (!key || !from) {
+        await logNotConfigured([!key && "RESEND_API_KEY", !from && "COMMS_FROM_EMAIL or ESIGN_FROM_EMAIL"]);
         return json(200, { error: "not_configured", channel: "email", missing: [!key && "RESEND_API_KEY", !from && "COMMS_FROM_EMAIL or ESIGN_FROM_EMAIL"].filter(Boolean) });
       }
       fromValue = from;
@@ -106,6 +118,7 @@ Deno.serve(async (req) => {
       const { data: org } = await admin.from("organizations").select("twilio_phone_number").eq("id", input.organization_id).maybeSingle();
       const from = (org?.twilio_phone_number as string | null) || Deno.env.get("TWILIO_PHONE_NUMBER") || "";
       if (!lovableKey || !twilioKey || !from) {
+        await logNotConfigured([!twilioKey && "Twilio connection", !from && "Twilio phone number"]);
         return json(200, { error: "not_configured", channel: "sms", missing: [!twilioKey && "Twilio connection", !from && "Twilio phone number"].filter(Boolean) });
       }
       fromValue = from;

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { toast } from "sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -288,9 +288,10 @@ export function IntegrationsTab({ settings, handleSettingChange, copyToClipboard
             </Card>
 
             <div className="flex justify-end">
-              <Button variant="primary" onClick={() => toast.success("Settings saved")}>
-                Save Changes
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild><span tabIndex={0}><Button variant="primary" disabled>Save Changes</Button></span></TooltipTrigger>
+                <TooltipContent>Coming soon</TooltipContent>
+              </Tooltip>
             </div>
     </>
   );

@@ -23,6 +23,6 @@
 - Appointment reminders use an atomic assigned-user notification operation and record actual delivery; external channels stay disabled until a working sender is configured.
 - Integration appointment writes share a property-based workspace fallback for legacy connections; Calendar retains canonical source references to suppress duplicate appointments, and readers use nullable property/contact links.
 - Communications, dialer and contacts read only org-scoped database rows with honest empty states; features without a real backend are disabled with a "Coming soon" tooltip, never simulated.
-- Email/SMS go through the `comms-send` function, which verifies the user and workspace, records every attempt in inbox messages and activity, and returns `not_configured` instead of pretending to send.
+- Email/SMS use `comms-send` to verify user/workspace and record provider results in inbox messages and activity; unconfigured attempts await an activity write before returning `not_configured`, keeping attempts traceable without claiming delivery.
 - Scheduled callbacks are `calls` rows (status `scheduled`, follow_up_* fields, `follow_up_completed_at` when done) so the dialer and Calendar share one source; call stats exclude scheduled rows.
 - Queue totals are recomputed from queue contacts in the client after adds/removes/skips, because the stats database function is not executable by signed-in users.

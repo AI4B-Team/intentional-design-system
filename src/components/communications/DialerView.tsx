@@ -16,6 +16,8 @@ import {
   Trash2, FolderOpen, UserPlus, X, Target, Zap,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface DialerViewProps {
   callingMode: CallingModeKey;
@@ -45,7 +47,6 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
         address: [c.property_address, c.property_city].filter(Boolean).join(", "),
         type: c.status === "callback" ? "Callback" : "Queue", campaign: q?.name || "", propertyId: c.property_id || undefined,
       }));
-      toast.success(add.length ? `${add.length} contacts loaded from ${q?.name ?? "queue"}` : `No pending contacts in ${q?.name ?? "queue"}`);
       return [...prev, ...add];
     });
     setLoadQueueId(null);
@@ -105,98 +106,12 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
 
   };
 
-  const parseCSV = (text: string) => {
-    const lines = text.trim().split("\n");
-    if (lines.length < 2) {
-      toast.error("CSV must have a header row and at least one data row");
-      return;
-    }
-    const header = lines[0].toLowerCase().split(",").map(h => h.trim().replace(/"/g, ""));
-    const nameIdx = header.findIndex(h => h.includes("name"));
-    const phoneIdx = header.findIndex(h => h.includes("phone") || h.includes("number"));
-    const addressIdx = header.findIndex(h => h.includes("address"));
-
-    if (phoneIdx === -1) {
-      toast.error("CSV must contain a 'phone' or 'number' column");
-      return;
-    }
-
-    const newContacts: DialItem[] = [];
-    for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(",").map(c => c.trim().replace(/"/g, ""));
-      const phone = cols[phoneIdx];
-      if (!phone) continue;
-      newContacts.push({
-        id: `csv_${Date.now()}_${i}`,
-        name: nameIdx >= 0 ? cols[nameIdx] || "Unknown" : "Unknown",
-        phone,
-        address: addressIdx >= 0 ? cols[addressIdx] || "" : "",
-        type: "Imported",
-        campaign: "",
-      });
-    }
-
-    if (newContacts.length === 0) {
-      toast.error("No valid contacts found in CSV");
-      return;
-    }
-
-    setDialerContacts(prev => [...prev, ...newContacts]);
-    toast.success(`${newContacts.length} contacts imported`);
-  };
-
-  const handleFileUpload = (file: File) => {
-    if (!file.name.endsWith(".csv")) {
-      toast.error("Only CSV files are supported");
-      return;
-    }
-    if (file.size > 1024 * 1024) {
-      toast.error("File must be under 1MB");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const text = e.target?.result as string;
-      if (text) parseCSV(text);
-    };
-    reader.readAsText(file);
-  };
-
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFileUpload(file);
   };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
+  const handleDragOver = (e: React.DragEvent) => e.preventDefault();
   const handleDragLeave = () => setIsDragging(false);
-
-  const handleManualAdd = () => {
-    if (!manualPhone.trim()) {
-      toast.error("Phone number is required");
-      return;
-    }
-    const newContact = {
-      id: `manual_${Date.now()}`,
-      name: manualName.trim() || "Unknown",
-      phone: manualPhone.trim(),
-      address: manualAddress.trim(),
-      time: "",
-      type: "Manual" as const,
-      campaign: "",
-    };
-    setDialerContacts(prev => [...prev, newContact]);
-    setManualName("");
-    setManualPhone("");
-    setManualAddress("");
-    setShowManualEntry(false);
-    toast.success(`${newContact.name} added to dialing list`);
-  };
 
   const handleRemoveContact = (id: string) => {
     setDialerContacts(prev => prev.filter(c => c.id !== id));
@@ -390,24 +305,10 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
                     type="file"
                     accept=".csv"
                     className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleFileUpload(file);
-                      e.target.value = "";
-                    }}
+                    disabled
                   />
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors"
-                  >
-                    <Upload className="h-3.5 w-3.5" /> Choose A File
-                  </button>
-                  <button
-                    onClick={() => setShowManualEntry(true)}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted transition-colors"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Enter Manually
-                  </button>
+                  <Tooltip><TooltipTrigger asChild><span tabIndex={0}><Button disabled variant="outline" className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors"><Upload className="h-3.5 w-3.5" /> Choose A File</Button></span></TooltipTrigger><TooltipContent>Coming soon</TooltipContent></Tooltip>
+                  <Tooltip><TooltipTrigger asChild><span tabIndex={0}><Button disabled variant="outline" className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted transition-colors"><Plus className="h-3.5 w-3.5" /> Enter Manually</Button></span></TooltipTrigger><TooltipContent>Coming soon</TooltipContent></Tooltip>
                 </div>
                 <div className="text-[10px] text-muted-foreground mt-3">Up to 1MB or 1,000 rows · CSV file only</div>
               </div>
@@ -419,24 +320,10 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
                     type="file"
                     accept=".csv"
                     className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) handleFileUpload(file);
-                      e.target.value = "";
-                    }}
+                    disabled
                   />
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"
-                  >
-                    <Upload className="h-3 w-3" /> Import CSV
-                  </button>
-                  <button
-                    onClick={() => setShowManualEntry(!showManualEntry)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"
-                  >
-                    <UserPlus className="h-3 w-3" /> Add Contact
-                  </button>
+                  <Tooltip><TooltipTrigger asChild><span tabIndex={0}><Button disabled variant="outline" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"><Upload className="h-3 w-3" /> Import CSV</Button></span></TooltipTrigger><TooltipContent>Coming soon</TooltipContent></Tooltip>
+                  <Tooltip><TooltipTrigger asChild><span tabIndex={0}><Button disabled variant="outline" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"><UserPlus className="h-3 w-3" /> Add Contact</Button></span></TooltipTrigger><TooltipContent>Coming soon</TooltipContent></Tooltip>
                   <button
                     onClick={downloadTemplate}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors ml-auto"
@@ -471,12 +358,7 @@ export function DialerView({ callingMode, setCallingMode, focusMode = false, isP
                       onChange={e => setManualAddress(e.target.value)}
                       className="w-full px-3 py-1.5 rounded-md border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground"
                     />
-                    <button
-                      onClick={handleManualAdd}
-                      className="w-full py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors"
-                    >
-                      Add to List
-                    </button>
+                    <Tooltip><TooltipTrigger asChild><span tabIndex={0}><Button disabled variant="outline" className="w-full py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors">Add to List</Button></span></TooltipTrigger><TooltipContent>Coming soon</TooltipContent></Tooltip>
                   </div>
                 )}
 

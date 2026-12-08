@@ -1,0 +1,5 @@
+ALTER POLICY "Users manage org calls" ON public.calls WITH CHECK ((organization_id = ANY(public.user_org_ids())) OR (organization_id IS NULL AND user_id = auth.uid()));
+ALTER POLICY "Users manage org queues" ON public.call_queues WITH CHECK ((organization_id = ANY(public.user_org_ids())) OR (organization_id IS NULL AND user_id = auth.uid()));
+ALTER POLICY "Users manage org queue contacts" ON public.call_queue_contacts WITH CHECK ((organization_id = ANY(public.user_org_ids())) OR (organization_id IS NULL AND user_id = auth.uid()));
+ALTER POLICY "Users can create inbox messages" ON public.inbox_messages WITH CHECK ((auth.uid() = user_id) AND (organization_id IS NULL OR organization_id = ANY(public.user_org_ids())));
+ALTER POLICY "Users can update org inbox messages" ON public.inbox_messages WITH CHECK ((auth.uid() = user_id) AND (organization_id IS NULL OR organization_id = ANY(public.user_org_ids())));

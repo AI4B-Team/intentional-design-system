@@ -123,7 +123,7 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
   const {
     isCallActive, callStatus, currentContact, callDuration, transcript,
     sentiment, sentimentScore, currentCallPhase, aiSuggestions,
-    setDisplayMode, addTranscriptEntry, incrementGoal,
+    setDisplayMode,
   } = useCallState();
 
   const mc = MODE_COLORS[callingMode];
@@ -192,10 +192,6 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
   const phaseIdx = PHASES.indexOf(currentCallPhase);
   const aiStatus = AI_STATUS_CYCLE[aiStatusIdx];
 
-  const handleUseSuggestion = (text: string) => {
-    addTranscriptEntry({ speaker: "user", text });
-    toast.success("Suggestion applied to conversation");
-  };
 
   return (
     <div className={cn("flex-1 flex flex-col overflow-hidden bg-background transition-colors duration-300", className)} style={{ maxHeight: 'calc(100vh - 120px)' }}>
@@ -487,19 +483,14 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={() => {
-                    addTranscriptEntry({ speaker: "user", text: "Based on my analysis, I can offer between $165,000 and $180,000 cash, close in 14 days, no repairs needed on your end." });
-                    toast.success("Offer script inserted into conversation");
-                    setOfferPanelOpen(false);
-                  }} className="flex-1 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors">
-                    Use Offer Script
-                  </button>
-                  <button onClick={() => {
-                    toast.success("Offer logged to deal pipeline");
-                    setOfferPanelOpen(false);
-                  }} className="px-4 py-2 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-colors">
-                    Log Offer
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild><span tabIndex={0} className="flex-1"><Button disabled className="w-full">Use Offer Script</Button></span></TooltipTrigger>
+                    <TooltipContent>Coming soon</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild><span tabIndex={0}><Button variant="outline" disabled>Log Offer</Button></span></TooltipTrigger>
+                    <TooltipContent>Coming soon</TooltipContent>
+                  </Tooltip>
                 </div>
               </div>
             )}
@@ -519,19 +510,10 @@ export function LiveCallInline({ className, callingMode = "start", onSmsClick, o
                     <p className="text-xs text-foreground leading-relaxed flex-1">{s.text}</p>
                   </div>
                   <div className="px-3 pb-3">
-                    <button
-                      onClick={() => handleUseSuggestion(s.text)}
-                      className={cn(
-                        "w-full py-2 rounded-lg text-xs font-semibold transition-all",
-                        s.type === "coach"
-                          ? "bg-muted text-foreground hover:bg-muted/80"
-                          : s.type === "response"
-                            ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                            : "bg-blue-100 text-blue-700 hover:bg-blue-200"
-                      )}
-                    >
-                      {s.type === "coach" ? "Apply" : "Use"}
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger asChild><span tabIndex={0} className="block"><Button disabled variant="outline" className="w-full">{s.type === "coach" ? "Apply" : "Use"}</Button></span></TooltipTrigger>
+                      <TooltipContent>Coming soon</TooltipContent>
+                    </Tooltip>
                   </div>
                 </div>
               ))}

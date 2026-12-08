@@ -33,3 +33,8 @@
 - [ ] Phase 4: hourly HTTP reminders — secure Vault provisioning refused by database role; no approvable scheduler operation available
 - [ ] Phase 4: production esign-documents bucket — requires production-authorized Storage API creation; bucket writes in migrations are prohibited
 - [ ] Phase 4: security scan and separate production-build verification — scanner cannot target this draft; compilation is environment-managed
+
+## Dialer Module Audit Follow-ups
+- [x] Audit specified toasts: disabled unsupported settings/offer/local-import actions; confirmed notes save and real transfer backend; prevented unconfigured calls
+- [x] Harden calls, queue, and inbox workspace write policies without changing records; live rejected-insert and inbox-move tests passed
+- [x] Log unavailable email/SMS attempts; signed-in HTTP responses and activity readbacks verified; 88 unit tests and 5 live permission tests passed; lint zero errors
