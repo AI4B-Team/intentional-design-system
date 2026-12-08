@@ -238,7 +238,7 @@ export function useRenovationProject(projectId: string | undefined) {
       // Transform the data to match our interface
       return (data || []).map((item) => ({
         ...item,
-        generated_images: (item.generated_images as unknown as GeneratedImage[]) || [],
+        generated_images: Array.isArray(item.generated_images) ? (item.generated_images as unknown as GeneratedImage[]) : [],
       })) as RenovationImage[];
     },
     enabled: !!user && !!projectId,

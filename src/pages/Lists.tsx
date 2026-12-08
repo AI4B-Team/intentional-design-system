@@ -289,7 +289,7 @@ export default function Lists() {
                   </TableHeader>
                   <TableBody>
                     {filteredLists.map((list) => {
-                      const typeConfig = listTypeConfig[list.list_type];
+                      const typeConfig = listTypeConfig[list.list_type] ?? listTypeConfig.manual;
                       const TypeIcon = typeConfig.icon;
 
                       return (

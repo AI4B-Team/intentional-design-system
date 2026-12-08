@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { maybeEmitCreditsLow } from "../_shared/credits-low.ts";
+import { requireUser } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,8 +15,13 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  const auth = await requireUser(req, corsHeaders);
+  if ("response" in auth) return auth.response;
+  // Always bill the signed-in caller. Never trust a userId from the request body.
+  const userId = auth.user.id;
+
   try {
-    const { imageUrl, roomType, style, customInstructions, userId, imageId } = await req.json();
+    const { imageUrl, roomType, style, customInstructions, imageId } = await req.json();
 
     if (!imageUrl || !roomType || !style || !userId || !imageId) {
       return new Response(
