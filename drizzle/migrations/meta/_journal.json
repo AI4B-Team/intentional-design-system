@@ -113,6 +113,13 @@
       "when": 1796729487403,
       "tag": "0015_harden_dialer_inbox_workspace_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796729825721,
+      "tag": "0016_allow_org_members_inbox_message_updates",
+      "breakpoints": true
     }
   ]
 }

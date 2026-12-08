@@ -6,6 +6,7 @@ const token = process.env.DIALER_RLS_TOKEN;
 const userId = process.env.DIALER_RLS_USER_ID;
 const foreignOrg = process.env.DIALER_RLS_FOREIGN_ORG;
 const ownOrg = process.env.DIALER_RLS_OWN_ORG;
+const sharedMsg = process.env.DIALER_RLS_SHARED_MSG;
 const apiKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 
 describe.skipIf(!url || !token || !userId || !foreignOrg || !apiKey)("workspace write policies (live draft)", () => {
@@ -51,5 +52,19 @@ describe.skipIf(!url || !token || !userId || !foreignOrg || !apiKey)("workspace 
     expect((await moved.json()).code).toBe("42501");
     const readback = await fetch(`${url}/rest/v1/inbox_messages?id=eq.${row.id}&select=organization_id`, { headers });
     expect(await readback.json()).toEqual([{ organization_id: ownOrg }]);
+  });
+
+  it("lets a teammate mark a shared workspace message read", async () => {
+    if (!url || !token || !sharedMsg || !apiKey) throw new Error("Missing signed-in draft test configuration");
+    const headers = { apikey: apiKey, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Prefer: "return=representation" };
+    const marked = await fetch(`${url}/rest/v1/inbox_messages?id=eq.${sharedMsg}`, {
+      method: "PATCH", headers, body: JSON.stringify({ is_read: true, is_archived: true }),
+    });
+    expect(marked.status).toBe(200);
+    const readback = await fetch(`${url}/rest/v1/inbox_messages?id=eq.${sharedMsg}&select=is_read,is_archived,user_id`, { headers });
+    const [msg] = await readback.json();
+    expect(msg.is_read).toBe(true);
+    expect(msg.is_archived).toBe(true);
+    expect(msg.user_id).not.toBe(userId);
   });
 });
