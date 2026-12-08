@@ -9,3 +9,7 @@
 - Public signing loads through a separate lazy entry without auth providers or telemetry, keeping recipient tokens out of app-shell monitoring.
 - Terminal e-signature token hashes remain solely for friendly closed-state responses; envelope status and routing checks always reject further access or signing.
 - Recipient views are counted atomically in PostgreSQL, debouncing only same-IP/device reloads within 30 seconds.
+
+- Signing evidence is committed atomically by a service-only operation; browser writes are draft-only and never expose token hashes, preventing forged or repeated signatures.
+- E-sign reminder cron and page-load fallback share a per-organization 15-minute processing lease; expired sender notices remain pending until delivery succeeds.
+- Completed PDFs normalize page crop boxes and rotation before flattening fractional fields so sender placement matches the rendered document.

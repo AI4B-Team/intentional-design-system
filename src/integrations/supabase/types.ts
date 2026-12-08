@@ -4074,6 +4074,7 @@ export type Database = {
           created_at: string
           created_by: string
           expires_at: string | null
+          expiry_notified_at: string | null
           id: string
           last_reminder_at: string | null
           message: string | null
@@ -4099,6 +4100,7 @@ export type Database = {
           created_at?: string
           created_by: string
           expires_at?: string | null
+          expiry_notified_at?: string | null
           id?: string
           last_reminder_at?: string | null
           message?: string | null
@@ -4124,6 +4126,7 @@ export type Database = {
           created_at?: string
           created_by?: string
           expires_at?: string | null
+          expiry_notified_at?: string | null
           id?: string
           last_reminder_at?: string | null
           message?: string | null
@@ -4283,6 +4286,29 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "esign_recipients"
             referencedColumns: ["id", "envelope_id"]
+          },
+        ]
+      }
+      esign_processing_state: {
+        Row: {
+          last_processed_at: string
+          organization_id: string
+        }
+        Insert: {
+          last_processed_at: string
+          organization_id: string
+        }
+        Update: {
+          last_processed_at?: string
+          organization_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "esign_processing_state_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -10783,6 +10809,18 @@ export type Database = {
         }
         Returns: number
       }
+      claim_esign_processing: { Args: { p_org: string }; Returns: boolean }
+      commit_esign_signature: {
+        Args: {
+          p_hash: string
+          p_ip: string
+          p_recipient: string
+          p_signature_path: string
+          p_user_agent: string
+          p_values: Json
+        }
+        Returns: boolean
+      }
       create_organization_with_owner: {
         Args: {
           p_billing_email?: string
@@ -10830,6 +10868,16 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      decline_esign_signature: {
+        Args: {
+          p_hash: string
+          p_ip: string
+          p_reason: string
+          p_recipient: string
+          p_user_agent: string
+        }
+        Returns: boolean
+      }
       deduct_credits: {
         Args: {
           p_amount: number
@@ -10840,6 +10888,8 @@ export type Database = {
         }
         Returns: Json
       }
+      esign_editable_draft: { Args: { p_envelope: string }; Returns: boolean }
+      esign_storage_writable: { Args: { p_name: string }; Returns: boolean }
       generate_address_hash: {
         Args: { normalized_address: string }
         Returns: string

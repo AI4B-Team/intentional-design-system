@@ -17,3 +17,9 @@
 - [x] Confirm pre-draft typecheck baseline; fix the old Vite plugin typing error and verify no regeneration-introduced errors
 - [x] Phase 3: public signing, sender actions, completion and audit verification
 - [x] Phase 3: legacy cleanup and full-flow tests; reminder scheduling blocker tracked above
+
+- [x] Phase 4: signed-record tamper protection, immutable storage, and authenticated 15-minute reminder fallback
+- [x] Phase 4: atomic signing, PDF limits/rotation, notification fallback checks, UI flow, tamper checks, and tests
+- [ ] Phase 4: hourly HTTP reminders — secure Vault provisioning refused by database role; no approvable scheduler operation available
+- [ ] Phase 4: production esign-documents bucket — requires production-authorized Storage API creation; bucket writes in migrations are prohibited
+- [ ] Phase 4: security scan and separate production-build verification — scanner cannot target this draft; compilation is environment-managed

@@ -1,4 +1,4 @@
-import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
+import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb, degrees } from "npm:pdf-lib@1.17.1";
 import { EsignError } from "./esign-http.ts";
 import { ESIGN_BUCKET, EsignField, EsignRecipient, sha256Hex } from "./esign-core.ts";
 import type { AdminClient } from "./esign-auth.ts";
@@ -10,6 +10,23 @@ export function fieldRect(field: Pick<EsignField, "x" | "y" | "width" | "height"
     width: field.width * pageWidth,
     height: field.height * pageHeight,
   };
+}
+
+// Match PDF.js displayed coordinates: bake page rotation and crop boxes into
+// ordinary, unrotated pages before applying fractional field overlays.
+export async function normalizePdfPages(source: PDFDocument): Promise<PDFDocument> {
+  const target = await PDFDocument.create();
+  for (const page of source.getPages()) {
+    const crop = page.getCropBox();
+    const rotation = ((page.getRotation().angle % 360) + 360) % 360;
+    if (![0, 90, 180, 270].includes(rotation)) throw new EsignError(400, "unsupported_pdf_rotation");
+    const embedded = await target.embedPage(page, { left: crop.x, bottom: crop.y, right: crop.x + crop.width, top: crop.y + crop.height });
+    const swapped = rotation === 90 || rotation === 270;
+    const output = target.addPage(swapped ? [crop.height, crop.width] : [crop.width, crop.height]);
+    const position = rotation === 90 ? { x: 0, y: crop.width } : rotation === 180 ? { x: crop.width, y: crop.height } : rotation === 270 ? { x: crop.height, y: 0 } : { x: 0, y: 0 };
+    output.drawPage(embedded, { ...position, width: crop.width, height: crop.height, rotate: degrees(-rotation) });
+  }
+  return target;
 }
 
 async function downloadBytes(admin: AdminClient, path: string): Promise<Uint8Array> {
@@ -162,13 +179,14 @@ export async function buildCompletedDocuments(input: {
 }) {
   const originalBytes = await downloadBytes(input.admin, input.envelope.source_pdf_path);
   const originalSha256 = await sha256Hex(originalBytes);
-  const signedDocument = await PDFDocument.load(originalBytes);
-  const font = await signedDocument.embedFont(StandardFonts.Helvetica);
+  const sourceDocument = await PDFDocument.load(originalBytes);
   try {
-    signedDocument.getForm().flatten();
+    sourceDocument.getForm().flatten();
   } catch {
     // PDFs without AcroForm fields need no form flattening.
   }
+  const signedDocument = await normalizePdfPages(sourceDocument);
+  const font = await signedDocument.embedFont(StandardFonts.Helvetica);
   for (const field of input.fields) await flattenField(input.admin, signedDocument, field, font);
   const signedBytes = await signedDocument.save();
   const signedSha256 = await sha256Hex(signedBytes);

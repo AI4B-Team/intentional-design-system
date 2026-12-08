@@ -121,11 +121,12 @@ export async function rotateRecipientToken(
   const token = generateAccessToken();
   const accessTokenHash = await sha256Hex(token);
   const expiresAt = envelope.expires_at ?? new Date(Date.now() + 30 * 86400000).toISOString();
-  const { error } = await admin.from("esign_recipients").update({
+  const { data: rotated, error } = await admin.from("esign_recipients").update({
     access_token_hash: accessTokenHash,
     token_expires_at: expiresAt,
-  }).eq("id", recipient.id);
+  }).eq("id", recipient.id).in("status", ["pending", "sent", "viewed"]).select("id").maybeSingle();
   if (error) throw new EsignError(500, "token_rotation_failed", error.message);
+  if (!rotated) throw new EsignError(409, "signing_session_closed");
   return { token, expiresAt };
 }
 
@@ -197,7 +198,7 @@ export async function dispatchRoutingGroup(input: {
     const { token } = await rotateRecipientToken(admin, recipient, envelope);
     const signingUrl = `${appOrigin(req)}/sign/${token}`;
     const now = new Date().toISOString();
-    const { error } = await admin.from("esign_recipients").update(recipientDispatchState(recipient, now)).eq("id", recipient.id);
+    const { error } = await admin.from("esign_recipients").update(recipientDispatchState(recipient, now)).eq("id", recipient.id).in("status", ["pending", "sent", "viewed"]);
     if (error) throw new EsignError(500, "recipient_update_failed", error.message);
     const emailInput = signingEmail({
       recipientName: recipient.name,

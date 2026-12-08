@@ -73,6 +73,7 @@ export function DocumentFieldBuilder({ file, onFileChange, onPageCount, fields, 
     if (!file) return;
     file.arrayBuffer().then((buffer) => pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise).then((document) => {
       if (!active) return;
+      if (document.numPages > 200) throw new Error("too_many_pages");
       setPdf(document); callbacksRef.current.onPageCount(document.numPages); setPage(1);
     }).catch(() => { if (active) { toast.error("This PDF could not be opened"); callbacksRef.current.onFileChange(null); } });
     return () => { active = false; };
@@ -81,7 +82,7 @@ export function DocumentFieldBuilder({ file, onFileChange, onPageCount, fields, 
   const upload = (next: File | undefined) => {
     if (!next) return;
     if (next.type !== "application/pdf") return toast.error("Please upload a PDF file");
-    if (next.size > 20 * 1024 * 1024) return toast.error("File must be under 20MB");
+    if (next.size > 25 * 1024 * 1024) return toast.error("File must be 25MB or smaller");
     onFieldsChange([]); onFileChange(next);
   };
   const addField = (type: FieldType, point?: { x: number; y: number }) => {

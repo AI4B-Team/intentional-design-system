@@ -21,7 +21,7 @@ export function MySignatureDialog({ open, onClose }: { open: boolean; onClose: (
   const [initials, setInitials] = React.useState<SignatureCaptureResult | null>(null);
   const [typedName, setTypedName] = React.useState("");
   const [saving, setSaving] = React.useState(false);
-  const saved = useQuery({ queryKey: ["my-esign-signature", user?.id, organizationId], enabled: open && !!user && !!organizationId, queryFn: async () => { const { data, error } = await supabase.from("esign_user_signatures").select("*").eq("user_id", user!.id).eq("organization_id", organizationId!).maybeSingle(); if (error) throw error; return data; } });
+  const saved = useQuery({ queryKey: ["my-esign-signature", user?.id, organizationId], enabled: open && !!user && !!organizationId, queryFn: async () => { if (!user || !organizationId) return null; const { data, error } = await supabase.from("esign_user_signatures").select("*").eq("user_id", user.id).eq("organization_id", organizationId).maybeSingle(); if (error) throw error; return data; } });
   React.useEffect(() => { if (saved.data?.typed_name) setTypedName(saved.data.typed_name); }, [saved.data]);
   const save = async () => {
     if (!user || !organizationId || !signature) return toast.error("Draw or type your signature");

@@ -43,6 +43,34 @@
       "when": 1796708029738,
       "tag": "0005_esign_terminal_link_states",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796708668912,
+      "tag": "0006_esign_integrity_and_processing",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796708893311,
+      "tag": "0007_esign_finalize_write_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796709015573,
+      "tag": "0008_esign_terminal_race_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796709148740,
+      "tag": "0009_esign_draft_deletion_integrity",
+      "breakpoints": true
     }
   ]
 }

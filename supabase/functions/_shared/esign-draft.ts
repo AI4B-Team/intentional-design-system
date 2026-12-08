@@ -2,6 +2,8 @@ import type { AdminClient } from "./esign-auth.ts";
 import { assertOrgDocumentPath, ESIGN_BUCKET, logEvent } from "./esign-core.ts";
 import { EsignError } from "./esign-http.ts";
 
+import { validatePageCount, validateRecipientCount } from "./esign-limits.ts";
+
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const fieldTypes = new Set(["signature", "initials", "date_signed", "text", "checkbox", "name", "email"]);
 const roles = new Set(["signer", "cc", "approver"]);
@@ -54,9 +56,11 @@ export function validateDraft(value: SaveDraftInput): SaveDraftInput {
   if (!value || typeof value !== "object") throw new EsignError(400, "draft_required");
   text(value.title, 300, true);
   if (value.message && value.message.length > 5000) throw new EsignError(400, "message_too_long");
-  if (!Number.isInteger(value.page_count) || value.page_count < 1 || value.page_count > 1000) throw new EsignError(400, "invalid_page_count");
+  validatePageCount(value.page_count);
   if (!["sequential", "parallel"].includes(value.signing_order) || !["none", "auto", "manual"].includes(value.self_sign_mode)) throw new EsignError(400, "invalid_signing_mode");
-  if (!Array.isArray(value.recipients) || value.recipients.length > 100 || !Array.isArray(value.fields) || value.fields.length > 1000) throw new EsignError(400, "too_many_draft_items");
+  if (!Array.isArray(value.recipients) || value.recipients.length > 20 || !Array.isArray(value.fields) || value.fields.length > 1000) throw new EsignError(400, "too_many_draft_items");
+  validateRecipientCount(value.recipients.length);
+  if (value.reminder_frequency_days != null && (!Number.isInteger(value.reminder_frequency_days) || value.reminder_frequency_days < 1 || value.reminder_frequency_days > 365)) throw new EsignError(400, "invalid_reminder_frequency");
   const recipientIds = new Set<string>();
   for (const recipient of value.recipients) {
     if (!uuid.test(recipient.id) || recipientIds.has(recipient.id)) throw new EsignError(400, "invalid_recipient_id");

@@ -36,7 +36,7 @@ export function useEsignData() {
       if (!organizationId) return [];
       const [{ data: envelopeData, error: envelopeError }, { data: recipientData, error: recipientError }] = await Promise.all([
         supabase.from("esign_envelopes").select("*").eq("organization_id", organizationId).order("created_at", { ascending: false }),
-        supabase.from("esign_recipients").select("*").eq("organization_id", organizationId).order("routing_order"),
+        supabase.from("esign_recipients").select("id,envelope_id,organization_id,name,email,role,routing_order,status,is_sender,sent_at,viewed_at,last_viewed_at,view_count,signed_at,declined_at,decline_reason,signer_ip,signer_user_agent").eq("organization_id", organizationId).order("routing_order"),
       ]);
       if (envelopeError) throw envelopeError;
       if (recipientError) throw recipientError;

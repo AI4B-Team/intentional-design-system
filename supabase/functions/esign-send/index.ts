@@ -1,3 +1,5 @@
+import { PDFDocument } from "npm:pdf-lib@1.17.1";
+import { validatePdfBytes, validatePageCount, validateRecipientCount } from "../_shared/esign-limits.ts";
 import { authenticateSender } from "../_shared/esign-auth.ts";
 import {
   assertOrgDocumentPath,
@@ -26,8 +28,16 @@ Deno.serve(async (req) => {
     const envelope = envelopeData as EsignEnvelope;
     if (envelope.status !== "draft") throw new EsignError(409, "envelope_already_sent");
     assertOrgDocumentPath(envelope.source_pdf_path, organizationId);
-    const { data: pdfUrl, error: pdfError } = await admin.storage.from(ESIGN_BUCKET).createSignedUrl(envelope.source_pdf_path, 60);
-    if (pdfError || !pdfUrl) throw new EsignError(400, "source_pdf_missing");
+    if (envelope.source_pdf_path !== `${organizationId}/envelopes/${envelope.id}/original.pdf`) throw new EsignError(400, "invalid_document_path", "Save the PDF in this envelope before sending.");
+    const { data: pdfBlob, error: pdfError } = await admin.storage.from(ESIGN_BUCKET).download(envelope.source_pdf_path);
+    if (pdfError || !pdfBlob) throw new EsignError(400, "source_pdf_missing");
+    if (pdfBlob.size > 25 * 1024 * 1024) throw new EsignError(413, "pdf_too_large");
+    const bytes = new Uint8Array(await pdfBlob.arrayBuffer());
+    validatePdfBytes(bytes);
+    let pdf: PDFDocument;
+    try { pdf = await PDFDocument.load(bytes); } catch { throw new EsignError(400, "invalid_pdf"); }
+    validatePageCount(pdf.getPageCount());
+    if (pdf.getPageCount() !== envelope.page_count) throw new EsignError(400, "pdf_page_count_mismatch");
 
     const [{ data: recipientData, error: recipientError }, { data: fieldData, error: fieldError }, { data: authUser }] = await Promise.all([
       admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id).order("routing_order"),
@@ -63,6 +73,8 @@ Deno.serve(async (req) => {
       throw new EsignError(403, "sender_recipient_email_mismatch");
     }
 
+    validateRecipientCount(recipients.length);
+    if (fields.some(field => field.page > pdf.getPageCount())) throw new EsignError(400, "invalid_field_page");
     const participants = recipients.filter((recipient) => recipient.role !== "cc");
     if (participants.length === 0) throw new EsignError(400, "signer_required");
     if (recipients.some((recipient) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient.email))) throw new EsignError(400, "invalid_recipient_email", "Every recipient needs a valid email before sending.");

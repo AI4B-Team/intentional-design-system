@@ -53,12 +53,13 @@ Deno.serve(async (req) => {
     ]);
     if (completedUploadError || certificateUploadError) throw new EsignError(500, "completed_upload_failed");
     const completedAt = new Date().toISOString();
-    const { error: updateError } = await admin.from("esign_envelopes").update({
+    const { data: completed, error: updateError } = await admin.from("esign_envelopes").update({
       status: "completed",
       completed_pdf_path: completedPath,
       certificate_pdf_path: certificatePath,
       completed_at: completedAt,
-    }).eq("id", envelope.id);
+    }).eq("id", envelope.id).in("status", ["sent", "in_progress"]).select("id").maybeSingle();
+    if (!completed && !updateError) throw new EsignError(409, "envelope_not_completable");
     if (updateError) throw new EsignError(500, "envelope_update_failed", updateError.message);
 
     await logEvent(admin, {

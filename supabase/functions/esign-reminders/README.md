@@ -28,3 +28,26 @@ HTTP job is verified, since the HTTP endpoint handles expiration too. Do not cop
 literal credentials into committed SQL. Credential rotation must update the
 runtime secret reference, matching the managed cron credential used by the edge
 function.
+
+## Phase 4 fallback and deployment check
+
+`esign-manage` action `process_due` authenticates active workspace membership and
+shares `processOrgDue` with this endpoint. A service-only processing lease limits
+both paths together to one pass per workspace per 15 minutes. The Signatures page
+calls it quietly on mount. It delivers only the current routing step, honors the
+configured day interval, and retries undelivered expiry notices. No background
+work happens after the page is closed without the hourly HTTP schedule.
+
+The Phase 4 retry found the managed credential but database permissions refused
+Vault provisioning. The command catalog has no managed scheduling/provisioning
+operation or approval-required grant. Do not create a nonfunctional HTTP job.
+An authorized deployment session must provision the encrypted cron credential,
+configure one hourly pg_net request with that runtime reference, test its 200
+response, then replace the SQL-only expiration job. The sender must also configure
+RESEND_API_KEY, ESIGN_FROM_EMAIL, and PUBLIC_APP_URL.
+
+Storage buckets must be created using the Storage tool/API, not SQL migrations
+(the platform rejects bucket mutations in migrations). Before accepting/deploying,
+create private esign-documents with application/pdf,image/png and a 25MB limit in
+production. Do not change the existing signatures bucket. The Drizzle migrations
+carry the object access policies, not the bucket itself.

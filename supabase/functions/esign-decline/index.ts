@@ -1,5 +1,5 @@
 import { adminClient, senderEmail } from "../_shared/esign-auth.ts";
-import { assertRecipientsTurn, EsignRecipient, loadTokenContext, logEvent, notifySenderAndRecipients, requestAudit } from "../_shared/esign-core.ts";
+import { assertRecipientsTurn, EsignRecipient, loadTokenContext, logEvent, notifySenderAndRecipients, requestAudit, sha256Hex } from "../_shared/esign-core.ts";
 import { errorResponse, esignCorsHeaders, EsignError, jsonResponse } from "../_shared/esign-http.ts";
 
 Deno.serve(async (req) => {
@@ -14,18 +14,13 @@ Deno.serve(async (req) => {
     const { data: allRecipients, error: loadError } = await admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id);
     if (loadError) throw new EsignError(500, "recipients_load_failed");
     assertRecipientsTurn(envelope, recipient, (allRecipients ?? []) as EsignRecipient[]);
-    const now = new Date().toISOString();
-    const { error: recipientError } = await admin.from("esign_recipients").update({
-      status: "declined",
-      declined_at: now,
-      decline_reason: reason,
-    }).eq("id", recipient.id);
-    if (recipientError) throw new EsignError(500, "recipient_update_failed");
-    const { error: envelopeError } = await admin.from("esign_envelopes").update({ status: "declined" }).eq("id", envelope.id);
-    if (envelopeError) throw new EsignError(500, "envelope_update_failed");
-
     const audit = requestAudit(req);
-    await logEvent(admin, { envelopeId: envelope.id, recipientId: recipient.id, eventType: "declined", actorEmail: recipient.email, ...audit, metadata: { reason } });
+    const { data: declined, error: declineError } = await admin.rpc("decline_esign_signature", {
+      p_recipient: recipient.id, p_hash: await sha256Hex(String(body.token)), p_reason: reason,
+      p_ip: audit.ip, p_user_agent: audit.userAgent,
+    });
+    if (declineError) throw new EsignError(500, "decline_failed", declineError.message);
+    if (!declined) throw new EsignError(409, "signing_session_closed");
     const { data } = await admin.from("esign_recipients").select("*").eq("envelope_id", envelope.id);
     const emailNotConfigured = await notifySenderAndRecipients({
       admin,

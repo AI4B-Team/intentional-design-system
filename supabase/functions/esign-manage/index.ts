@@ -1,3 +1,4 @@
+import { processOrgDue } from "../_shared/esign-processing.ts";
 import { authenticateSender, senderEmail } from "../_shared/esign-auth.ts";
 import {
   currentRoutingGroup,
@@ -13,14 +14,15 @@ import {
   SIGNED_URL_SECONDS,
 } from "../_shared/esign-core.ts";
 import { appOrigin, errorResponse, esignCorsHeaders, EsignError, jsonResponse } from "../_shared/esign-http.ts";
-import { saveDraft, saveTemplateFromEnvelope } from "../_shared/esign-draft.ts";
+import { saveDraft, saveTemplateFromEnvelope, type SaveDraftInput } from "../_shared/esign-draft.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: esignCorsHeaders });
   if (req.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
   try {
-    const body = await req.json() as { action?: string; envelope_id?: string; organization_id?: string; reason?: string; document?: string; draft?: any; name?: string; description?: string; category?: string; recipient_id?: string };
+    const body = await req.json() as { action?: string; envelope_id?: string; organization_id?: string; reason?: string; document?: string; draft?: SaveDraftInput; name?: string; description?: string; category?: string; recipient_id?: string };
     const { admin, organizationId, userId } = await authenticateSender(req, body.organization_id);
+    if (body.action === "process_due") return jsonResponse({ ok: true, ...await processOrgDue(admin, req, organizationId) });
     if (body.action === "save_draft") {
       const envelopeId = await saveDraft(admin, userId, organizationId, body.draft);
       return jsonResponse({ ok: true, envelope_id: envelopeId, status: "draft" });

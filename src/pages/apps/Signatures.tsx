@@ -33,6 +33,14 @@ export default function Signatures() {
   const [template, setTemplate] = React.useState<EsignTemplate | null>(null);
   const [signatureOpen, setSignatureOpen] = React.useState(false);
   const [emailLinks, setEmailLinks] = React.useState<SigningLink[]>([]);
+  React.useEffect(() => {
+    if (!organizationId) return;
+    let active = true;
+    void invokeEsign<{ reminded: number; expired: number }>("esign-manage", { action: "process_due", organization_id: organizationId })
+      .then(result => { if (active && (result.reminded || result.expired)) void queryClient.invalidateQueries({ queryKey: ["esign-envelopes", organizationId] }); })
+      .catch(() => { /* Quiet fallback; server-side throttling prevents duplicate processing. */ });
+    return () => { active = false; };
+  }, [organizationId, queryClient]);
   const selectedRequest = requests.find((request) => request.id === selectedRequestId) ?? null;
   const filteredRequests = requests.filter((request) => {
     const matchesSearch = `${request.documentName} ${request.recipients.map((recipient) => `${recipient.name} ${recipient.email}`).join(" ")}`.toLowerCase().includes(searchQuery.toLowerCase());

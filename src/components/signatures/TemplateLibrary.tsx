@@ -41,7 +41,8 @@ export function TemplateLibrary({ onSelectTemplate, compact = false }: TemplateL
   const templatesQuery = useQuery({
     queryKey: ["esign-templates", organizationId], enabled: !!organizationId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("esign_templates").select("*").eq("organization_id", organizationId!).order("created_at", { ascending: false });
+      if (!organizationId) return [];
+      const { data, error } = await supabase.from("esign_templates").select("*").eq("organization_id", organizationId).order("created_at", { ascending: false });
       if (error) throw error;
       return (data ?? []).map((template) => ({ ...template, fields: Array.isArray(template.fields) ? template.fields : [], roles: Array.isArray(template.roles) ? template.roles : [] })) as unknown as EsignTemplate[];
     },
@@ -52,8 +53,9 @@ export function TemplateLibrary({ onSelectTemplate, compact = false }: TemplateL
     if (!user || !organizationId || !file || !name.trim()) return toast.error("Enter a template name and choose a PDF");
     try {
       setSaving(true);
-      if (file.size > 20 * 1024 * 1024) throw new Error("PDF must be under 20MB");
+      if (file.size > 25 * 1024 * 1024) throw new Error("PDF must be 25MB or smaller");
       const pdf = await PDFDocument.load(await file.arrayBuffer());
+      if (pdf.getPageCount() > 200) throw new Error("PDFs must have at most 200 pages");
       const id = crypto.randomUUID();
       const path = `${organizationId}/templates/${id}/original.pdf`;
       const { error: uploadError } = await supabase.storage.from("esign-documents").upload(path, file, { contentType: "application/pdf" });
