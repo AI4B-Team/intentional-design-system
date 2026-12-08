@@ -14,3 +14,8 @@
 - E-sign reminder cron and page-load fallback share a per-organization 15-minute processing lease; expired sender notices remain pending until delivery succeeds.
 - Completed PDFs normalize page crop boxes and rotation before flattening fractional fields so sender placement matches the rendered document.
 - E-sign deletion guards allow only draft deletion or nested cascades after the parent organization/envelope is actually gone, so workspace deletion works without weakening direct record integrity.
+
+- Documents files live in the private `org-documents` bucket under `<org_id>/<uuid>/<name>`; access is only via 5-minute signed URLs so files never become public links.
+- Document folders are DB rows; Properties, Proof Of Funds and Signed Contracts are virtual views (property folders are created lazily by RPC, signed contracts stream through esign-manage) to avoid copying files.
+- Folder deletion goes through `document_delete_folder`, and FKs from files/sub-folders are RESTRICT, so a delete can never silently drop files.
+- File deletion removes the storage object before the row so no row points at a missing file.

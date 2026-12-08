@@ -78,6 +78,13 @@
       "when": 1796709726623,
       "tag": "0010_esign_organization_cascade_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796724484733,
+      "tag": "0011_create_documents_module",
+      "breakpoints": true
     }
   ]
 }

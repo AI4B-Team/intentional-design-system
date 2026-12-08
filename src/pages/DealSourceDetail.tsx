@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { LinkedDocumentsList } from "@/components/documents/LinkedDocumentsList";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -312,6 +313,7 @@ export default function DealSourceDetail() {
             <Button variant={activeTab === "deals" ? "default" : "outline"} size="sm" onClick={() => setActiveTab("deals")}>Deals</Button>
             <Button variant={activeTab === "outreach" ? "default" : "outline"} size="sm" onClick={() => setActiveTab("outreach")}>Outreach</Button>
             <Button variant={activeTab === "performance" ? "default" : "outline"} size="sm" onClick={() => setActiveTab("performance")}>Performance</Button>
+            <Button variant={activeTab === "documents" ? "default" : "outline"} size="sm" onClick={() => setActiveTab("documents")}>Documents</Button>
           </div>
 
           <Card variant="default" padding="none" className="mt-lg">
@@ -342,6 +344,9 @@ export default function DealSourceDetail() {
             </TabsContent>
             <TabsContent value="performance" className="mt-0">
               <DealSourcePerformanceTab source={source} />
+            </TabsContent>
+            <TabsContent value="documents" className="mt-0">
+              <LinkedDocumentsList dealSourceId={source.id} />
             </TabsContent>
           </Card>
         </Tabs>
