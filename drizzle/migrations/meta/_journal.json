@@ -71,6 +71,13 @@
       "when": 1796709148740,
       "tag": "0009_esign_draft_deletion_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796709726623,
+      "tag": "0010_esign_organization_cascade_deletion",
+      "breakpoints": true
     }
   ]
 }

@@ -120,7 +120,7 @@ export function DocumentFieldBuilder({ file, onFileChange, onPageCount, fields, 
   };
 
   if (!file) return <label className="flex min-h-[420px] cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-border-subtle p-10 hover:border-brand/40 hover:bg-brand/5">
-    <Upload className="h-10 w-10 text-muted-foreground/60" /><div className="text-center"><p className="font-medium">Upload A PDF</p><p className="mt-1 text-sm text-muted-foreground">Click to browse · Max 20MB</p></div>
+    <Upload className="h-10 w-10 text-muted-foreground/60" /><div className="text-center"><p className="font-medium">Upload A PDF</p><p className="mt-1 text-sm text-muted-foreground">Click to browse · Max 25MB</p></div>
     <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(event) => upload(event.target.files?.[0])} />
   </label>;
 

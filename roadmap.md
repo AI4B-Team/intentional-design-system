@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Final e-sign audit: organization cascade deletion, regression tests, 19 live signing/routing/template/terminal/reminder checks, and production handoff
+- [ ] Final release verification: exact standalone frontend typecheck/build, delivered email, hourly HTTP cron, and post-publish signing — blocked by environment restrictions / production configuration; see docs/esign-final-audit.md
+
 - [x] Investigate stuck sign-in: verify account dashboard access after Cloud recovery; bound waiting and restore retry on errors
 - [x] Reduce backend load: slow dashboard auto-refresh (30s → 2 min, 1 min → 5 min)
 - [x] Stop the workspace check re-running (and dimming the page) on every sign-in token refresh

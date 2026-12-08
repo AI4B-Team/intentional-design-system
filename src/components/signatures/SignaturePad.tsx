@@ -25,6 +25,12 @@ export function SignaturePad({ onComplete, signerName = "", className }: Signatu
   const [isDrawing, setIsDrawing] = React.useState(false);
   const [hasDrawn, setHasDrawn] = React.useState(false);
   const [typedName, setTypedName] = React.useState(signerName);
+  const previousSignerName = React.useRef(signerName);
+  React.useEffect(() => {
+    const previous = previousSignerName.current;
+    setTypedName(current => current === previous ? signerName : current);
+    previousSignerName.current = signerName;
+  }, [signerName]);
   const [selectedFont, setSelectedFont] = React.useState<string>("cursive");
   const [mode, setMode] = React.useState<"draw" | "type">("draw");
 

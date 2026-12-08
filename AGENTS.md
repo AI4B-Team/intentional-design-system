@@ -13,3 +13,4 @@
 - Signing evidence is committed atomically by a service-only operation; browser writes are draft-only and never expose token hashes, preventing forged or repeated signatures.
 - E-sign reminder cron and page-load fallback share a per-organization 15-minute processing lease; expired sender notices remain pending until delivery succeeds.
 - Completed PDFs normalize page crop boxes and rotation before flattening fractional fields so sender placement matches the rendered document.
+- E-sign deletion guards allow only draft deletion or nested cascades after the parent organization/envelope is actually gone, so workspace deletion works without weakening direct record integrity.

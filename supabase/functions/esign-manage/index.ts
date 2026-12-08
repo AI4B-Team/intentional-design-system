@@ -24,6 +24,7 @@ Deno.serve(async (req) => {
     const { admin, organizationId, userId } = await authenticateSender(req, body.organization_id);
     if (body.action === "process_due") return jsonResponse({ ok: true, ...await processOrgDue(admin, req, organizationId) });
     if (body.action === "save_draft") {
+      if (!body.draft) throw new EsignError(400, "draft_required");
       const envelopeId = await saveDraft(admin, userId, organizationId, body.draft);
       return jsonResponse({ ok: true, envelope_id: envelopeId, status: "draft" });
     }
@@ -58,8 +59,9 @@ Deno.serve(async (req) => {
       if (current.length === 0) throw new EsignError(409, "no_current_recipients");
       const kind = body.action === "remind" ? "remind" : "resend";
       const dispatch = await dispatchRoutingGroup({ admin, req, envelope, recipients: current, orgName: await organizationName(admin, organizationId), kind });
-      if (kind === "remind") {
-        await admin.from("esign_envelopes").update({ last_reminder_at: new Date().toISOString() }).eq("id", envelope.id);
+      if (kind === "remind" && !dispatch.emailNotConfigured) {
+        const { error } = await admin.from("esign_envelopes").update({ last_reminder_at: new Date().toISOString() }).eq("id", envelope.id).in("status", ["sent", "in_progress"]);
+        if (error) throw new EsignError(500, "reminder_timestamp_failed");
       }
       return jsonResponse({ ok: true, signing_links: dispatch.links, email_not_configured: dispatch.emailNotConfigured, email_results: dispatch.emailResults });
     }
@@ -69,8 +71,9 @@ Deno.serve(async (req) => {
       if (!reason || reason.length > 2000) throw new EsignError(400, "void_reason_required");
       if (["completed", "voided"].includes(envelope.status)) throw new EsignError(409, "envelope_not_voidable");
       const voidedAt = new Date().toISOString();
-      const { error } = await admin.from("esign_envelopes").update({ status: "voided", voided_at: voidedAt, void_reason: reason }).eq("id", envelope.id);
+      const { data: voided, error } = await admin.from("esign_envelopes").update({ status: "voided", voided_at: voidedAt, void_reason: reason }).eq("id", envelope.id).in("status", ["draft", "sent", "in_progress", "declined", "expired"]).select("id").maybeSingle();
       if (error) throw new EsignError(500, "envelope_update_failed");
+      if (!voided) throw new EsignError(409, "envelope_not_voidable");
 
       await logEvent(admin, { envelopeId: envelope.id, eventType: "voided", metadata: { reason } });
       const emailNotConfigured = await notifySenderAndRecipients({

@@ -10889,6 +10889,10 @@ export type Database = {
         Returns: Json
       }
       esign_editable_draft: { Args: { p_envelope: string }; Returns: boolean }
+      esign_parent_deleted: {
+        Args: { p_envelope: string; p_org: string }
+        Returns: boolean
+      }
       esign_storage_writable: { Args: { p_name: string }; Returns: boolean }
       generate_address_hash: {
         Args: { normalized_address: string }
