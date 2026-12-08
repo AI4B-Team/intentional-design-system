@@ -23,6 +23,8 @@ export function queueService(
     );
     if (records.length !== new Set(ids).size)
       throw new GHLFailure("One or more leads are outside this workspace", 403);
+    let queued = 0;
+    let already_pending = 0;
     for (const record of records) {
       const { error } = await admin.from("ghl_push_queue").insert({
         organization_id: orgId,
@@ -31,11 +33,10 @@ export function queueService(
         record_id: record.id,
         batch_id: batchId,
       });
-      if (error?.code === "23505")
-        throw new GHLFailure(
-          "This lead already has a pending push; use Resume Pending in the Push Log",
-          409,
-        );
+      if (error?.code === "23505") {
+        already_pending++;
+        continue;
+      }
       if (error) throw new GHLFailure("Could not queue leads", 503);
       if (!error)
         await check(
@@ -45,9 +46,20 @@ export function queueService(
             .eq("id", record.id)
             .eq("organization_id", orgId),
         );
+      queued++;
     }
+    return { queued, already_pending };
   }
   async function drain(org?: string) {
+    let pendingQuery = admin
+      .from("ghl_push_queue")
+      .select("id", { count: "exact", head: true })
+      .in("status", ["pending", "processing"]);
+    if (org) pendingQuery = pendingQuery.eq("organization_id", org);
+    const pendingResult = await pendingQuery;
+    await check(pendingResult);
+    if (!pendingResult.count)
+      return { pushed: 0, failed: 0, processed: 0 };
     const jobs = await check(
       await admin.rpc("ghl_claim_queue", {
         p_org: org || null,

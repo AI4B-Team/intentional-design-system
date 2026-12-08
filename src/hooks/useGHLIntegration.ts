@@ -95,6 +95,23 @@ export function useGHLSyncLogs(limit = 100, status = "all", date = "") {
     },
   });
 }
+export function useGHLUnpushedCount(enabled: boolean) {
+  const org = useCurrentOrganizationId();
+  return useQuery({
+    queryKey: ["ghl-unpushed-count", org],
+    enabled: enabled && !!org,
+    queryFn: async () => {
+      if (!org) throw new Error("Choose a workspace first");
+      const { count, error } = await supabase
+        .from("properties")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", org)
+        .is("ghl_contact_id", null);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+}
 function useGHLAction<T>(action: string, message?: string) {
   const client = useQueryClient();
   return useMutation({

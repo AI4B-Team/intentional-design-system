@@ -36,3 +36,4 @@
 
 - GHL connections are organization-scoped safe metadata; tokens are service-only and connection writes use authenticated owner/admin edge actions, preventing browser credential exposure.
 - GHL pushes claim bounded org-scoped queue batches and reserve shared per-location request slots; enqueue-only lead triggers must preserve inserts on failure, and auto-push stays disabled until a secure managed scheduler is provisioned.
+- GHL bulk enqueue skips existing pending jobs; clients chunk selections at the edge limit and aggregate batch results, while implicit push-all requires a fresh workspace count and explicit confirmation to avoid accidental mass pushes.

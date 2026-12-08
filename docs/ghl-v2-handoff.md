@@ -20,6 +20,12 @@
 - All three changes apply to this draft now and to the app on acceptance. This draft's test/example rows do not move to the app. Original plaintext columns remain, marked deprecated.
 
 ## Outstanding: automatic push scheduler
+Audit Pass 1 attempted the sanctioned authenticated-cron marker through the database tool, which refused: **“Agent SQL cannot author HTTP cron jobs in a draft. Use create_http_schedule if it is available: it holds the schedule in the draft, and the schedule starts on main after the draft is accepted. SQL-only cron.schedule tasks remain supported.”** No `create_http_schedule` tool is exposed in this session. No scheduler was created; the automatic toggle and server gate remain disabled. Empty drains now perform one queue count and return without claiming jobs or calling GHL.
+
+Bulk enqueue skips pending/processing conflicts and reports `queued` and `already_pending`. Client selections are split into 500-ID requests with aggregated progress. Settings push-all is explicitly labeled, shows the workspace's unpushed property count capped at 500 per run, and requires confirmation.
+
+Audit verification: 117 tests passed, 6 pre-existing integration tests skipped; lint zero errors (740 existing warnings). Signed-in Settings showed Not connected with the Connect form; selected properties and contacts showed Connect GHL. Dispo, D4D, Renovations, Marketplace, Documents, Appointments, Dialer and e-sign pages rendered without runtime exceptions (D4D correctly reported unavailable browser location permission). Managed empty drain returned HTTP 200 in 0.37 seconds; invalid scheduler credential returned 401. This verifies the endpoint, not a scheduled invocation or real GHL delivery.
+
 Provisioning was refused with **“Agent access to secrets is not allowed.”** The combined Vault/scheduler migration was not recorded or applied. There is no approvable operation in that refusal and no scheduler write operation exposed by the CLI. Existing `LOVABLE_CRON_SECRET` is available to edge functions, so no new random secret is needed. Manual pushes and Resume Pending work; the automatic toggle is intentionally disabled.
 
 A privileged project operator must provision a bounded queue scheduler using the project's existing managed cron credential:

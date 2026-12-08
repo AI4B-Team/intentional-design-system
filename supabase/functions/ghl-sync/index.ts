@@ -375,6 +375,13 @@ Deno.serve(async (req) => {
       ].includes(body.action)
     ) {
       const batch = crypto.randomUUID();
+      let queued = 0;
+      let already_pending = 0;
+      async function addToBatch(recordType: string, ids: string[]) {
+        const result = await enqueue(recordType, ids, batch);
+        queued += result.queued;
+        already_pending += result.already_pending;
+      }
       const type =
         body.action === "sync_contact" ? "deal_source" : body.record_type;
       if (body.action === "retry_all_failed") {
@@ -388,10 +395,9 @@ Deno.serve(async (req) => {
               .limit(500),
           );
           if (rows.length)
-            await enqueue(
+            await addToBatch(
               recordType,
               rows.map((r: any) => r.id),
-              batch,
             );
         }
       } else if (body.action === "bulk_sync") {
@@ -407,9 +413,9 @@ Deno.serve(async (req) => {
                 .limit(500),
             )
           ).map((r: any) => r.id);
-        if (ids.length) await enqueue(type, ids, batch);
+        if (ids.length) await addToBatch(type, ids);
       } else {
-        await enqueue(
+        await addToBatch(
           type,
           [
             requireValue(
@@ -417,10 +423,15 @@ Deno.serve(async (req) => {
               "Lead ID required",
             ),
           ],
-          batch,
         );
       }
-      return reply({ success: true, batch_id: batch, ...(await drain(orgId)) });
+      return reply({
+        success: true,
+        batch_id: batch,
+        queued,
+        already_pending,
+        ...(queued ? await drain(orgId) : { pushed: 0, failed: 0, processed: 0 }),
+      });
     }
     if (body.action === "sync_appointment") {
       const appointment = await check(

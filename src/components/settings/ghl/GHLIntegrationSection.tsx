@@ -387,7 +387,7 @@ export function GHLIntegrationSection() {
                     </ComingSoon>
                   </section>
                 )}
-                <GHLPushButton />
+                <GHLPushButton allUnpushed />
                 <GHLPushLog />
               </>
             )}

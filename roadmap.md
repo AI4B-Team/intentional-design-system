@@ -40,9 +40,10 @@
 - [x] Log unavailable email/SMS attempts; signed-in HTTP responses and activity readbacks verified; 88 unit tests and 5 live permission tests passed; lint zero errors
 
 ## GHL v2 Draft
+- [x] Audit Pass 1: sanctioned scheduler attempted (draft HTTP cron refused; create_http_schedule unavailable); idempotent enqueue, confirmed counted push-all, 500-ID chunks; 117 tests passed/6 pre-existing skipped, lint zero errors, signed-in Settings/disconnected controls and all eight requested pages loaded, empty managed drain HTTP 200 in 0.37s
 - [x] Secure organization connection metadata and server-only tokens; safely backfill legacy credentials
 - [x] Upgrade existing edge function to v2; validated admin actions, bounded queue, throttling and logs
 - [x] Wire real settings, mappings, pipeline picker, push/retry/status controls; remove GHL simulations
 - [x] Verify permissions, 109 tests, lint (zero errors), signed-in preview and managed drain HTTP 200; document required GHL credentials
-- [ ] Enable automatic push — blocked by refused managed-secret/Vault scheduler provisioning; toggle disabled, enqueue-only trigger and manual queue drain ready
+- [ ] Enable automatic push — blocked: "Agent SQL cannot author HTTP cron jobs in a draft" and create_http_schedule is unavailable; toggle/server gate disabled, no credentials stored, enqueue-only trigger and manual drain ready
 - [ ] Verify real GHL contact/opportunity delivery — requires a GHL Private Integration token and Location ID entered in Settings

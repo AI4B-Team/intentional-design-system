@@ -11,6 +11,8 @@ export interface GHLSyncResult {
 }
 export interface BulkSyncResult {
   success: boolean;
+  queued: number;
+  already_pending: number;
   synced: number;
   failed: number;
   pending: number;
@@ -18,6 +20,7 @@ export interface BulkSyncResult {
   errors: Array<{ property_id: string; error: string }>;
 }
 export interface GHLBatchStatus {
+  already_pending?: number;
   total: number;
   pushed: number;
   failed: number;
@@ -58,26 +61,54 @@ export async function pushGHLLeads(
   onProgress?: (status: GHLBatchStatus) => void,
   action = "bulk_sync",
 ): Promise<BulkSyncResult> {
-  const started = await callGHLSync<{ batch_id: string }>(action, {
-    record_type: recordType,
-    ...(ids ? { properties: ids } : {}),
-  });
+  const uniqueIds = ids ? [...new Set(ids)] : undefined;
+  if (uniqueIds?.length === 0)
+    return { success: true, queued: 0, already_pending: 0, synced: 0, failed: 0, pending: 0, total: 0, errors: [] };
+  const chunks: Array<string[] | undefined> = uniqueIds
+    ? Array.from({ length: Math.ceil(uniqueIds.length / 500) }, (_, i) => uniqueIds.slice(i * 500, (i + 1) * 500))
+    : [undefined];
+  const batches: Array<{ id: string; status: GHLBatchStatus }> = [];
+  let queued = 0;
+  let alreadyPending = 0;
+  const aggregate = (): GHLBatchStatus => batches.reduce<GHLBatchStatus>(
+    (sum, batch) => ({
+      total: sum.total + batch.status.total,
+      pushed: sum.pushed + batch.status.pushed,
+      failed: sum.failed + batch.status.failed,
+      pending: sum.pending + batch.status.pending,
+      errors: [...sum.errors, ...batch.status.errors],
+      already_pending: alreadyPending,
+    }),
+    { total: 0, pushed: 0, failed: 0, pending: 0, errors: [], already_pending: alreadyPending },
+  );
+  for (const chunk of chunks) {
+    const started = await callGHLSync<{ batch_id: string; queued: number; already_pending: number }>(action, {
+      record_type: recordType,
+      ...(chunk ? { properties: chunk } : {}),
+    });
+    queued += started.queued;
+    alreadyPending += started.already_pending;
+    const status = await callGHLSync<GHLBatchStatus>("batch_status", { batch_id: started.batch_id });
+    batches.push({ id: started.batch_id, status });
+    onProgress?.(aggregate());
+  }
   const deadline = Date.now() + 120000;
-  let status = await callGHLSync<GHLBatchStatus>("batch_status", {
-    batch_id: started.batch_id,
-  });
-  onProgress?.(status);
+  let status = aggregate();
   while (status.pending > 0 && Date.now() < deadline) {
     await callGHLSync("drain_queue");
-    status = await callGHLSync<GHLBatchStatus>("batch_status", {
-      batch_id: started.batch_id,
-    });
+    for (const batch of batches) {
+      if (batch.status.pending > 0)
+        batch.status = await callGHLSync<GHLBatchStatus>("batch_status", { batch_id: batch.id });
+    }
+    status = aggregate();
     onProgress?.(status);
     if (status.pending > 0)
       await new Promise((resolve) => setTimeout(resolve, 1500));
   }
   return {
-    success: status.failed === 0 && status.pending === 0,
+    success: status.failed === 0 && status.pending === 0 && alreadyPending === 0,
+    queued,
+    already_pending: alreadyPending,
     synced: status.pushed,
     failed: status.failed,
     pending: status.pending,
@@ -93,7 +124,9 @@ export async function syncPropertyToGHL(
   if (!result.success)
     throw new Error(
       result.errors[0]?.error ||
-        (result.pending
+        (result.already_pending
+          ? "This lead already has a pending push; use Resume Pending in the Push Log"
+          : result.pending
           ? "Push pending; check the Push Log and retry later"
           : "Push failed"),
     );
